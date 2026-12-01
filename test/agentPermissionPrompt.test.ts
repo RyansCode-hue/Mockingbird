@@ -133,7 +133,15 @@ const until = async (what: string, done: () => boolean, ms = 8000) => {
 };
 
 let stops: (() => void)[] = [];
+/**
+ * Each test's session managers, ended with it: once its hook watcher stops, a
+ * live manager can't see a prompt taken, and would press Enter again into its
+ * agent seconds later (SUBMIT_CONFIRM_MS), starting a turn whose hooks run
+ * after the file's home is gone.
+ */
+const managers: { killAll(): void }[] = [];
 afterEach(async () => {
+  for (const m of managers.splice(0)) m.killAll();
   const failed: unknown[] = [];
   while (turns.length) for (const r of await Promise.allSettled(turns.splice(0))) if (r.status === "rejected") failed.push(r.reason);
   for (const stop of stops.splice(0)) stop();
@@ -145,6 +153,7 @@ async function askingPane() {
   installHooks(null);
   const store = { settings: { claudeBin: "/bin/echo", codexBin: "/bin/echo" }, state: { sessions: [] as any[] }, upsertSession() {}, removeSession() {}, save() {} };
   const m = new SessionManager(store as any);
+  managers.push(m);
   stops.push(watchEvents(m, () => {}));
   const s = await m.create({ repoPath: null, useWorktree: false, agent: "claude", title: "Export API" });
   const agent = agents.get(s.id)!;
@@ -199,6 +208,7 @@ describe("Compact from a context warning goes only to an idle prompt", () => {
     installHooks(null);
     const store = { settings: { claudeBin: "/bin/echo", codexBin: "/bin/echo" }, state: { sessions: [] as any[] }, upsertSession() {}, removeSession() {}, save() {} };
     const m = new SessionManager(store as any);
+    managers.push(m);
     stops.push(watchEvents(m, () => {}));
     const s = await m.create({ repoPath: null, useWorktree: false, agent: "claude", title: "Long session" });
     await hook("SessionStart", s.id, { source: "startup" });
