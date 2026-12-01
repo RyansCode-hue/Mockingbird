@@ -18,7 +18,9 @@
  * - =council (with ?lsPlan=council): a Council's Orchestrator's plan (W18: councilPlan), on no ticket;
  * - =builtin: Pipeline from a ticket…'s built-in Orchestrator → Coder → Verifier, its steps behind the Orchestrator
  *   shown as the plan's starting shape, a ticket chosen and Lay out: what it sent, and the Orchestrator started;
- * - =shot and =builtinshot: the plan's dialog, or the built-in in the picker, left open for a screenshot.
+ * - =shot and =builtinshot: the plan's dialog, or the built-in in the picker, left open for a screenshot;
+ * - =lanes (with ?lsPlan=lanes): the six-ticket plan's sketch a ticket to a row, laid out, and its lanes on the landscape;
+ *   =lanesshot and =laneslaidshot leave its dialog open, or lay it out, for a screenshot.
  */
 import type { Plan, PlanShownAt } from "../shared/plans";
 import type { SessionInfo } from "../shared/types";
@@ -120,6 +122,51 @@ export function pipelinePlan(make: (id: string, over: Partial<SessionInfo>) => S
     ],
   };
   return { orchestrator, held: { id: "pl-pipeline", from: orchestrator.id, at: now - 4 * 60_000, plan } };
+}
+
+/** ?lsPlan=lanes' six tickets, the Orchestrator's first, with their titles as their pipelines have them. */
+export const LANES_TICKETS: [id: string, title: string][] = [
+  ["5162", "Move the backoffice services to VMs"],
+  ["5160", "Pathlight talks to the API over a socket"],
+  ["5159", "CST runs on the new VMs"],
+  ["5161", "UAT host on a VM"],
+  ["5158", "Move the data to the new database host"],
+  ["5163", "Stop the writers while the data moves"],
+];
+
+/**
+ * ?lsPlan=lanes: an Orchestrator given six tickets at once (LANES_TICKETS), its plan a step on each: the main chain
+ * hands off a ticket a step (Pathlight socket → CST on VMs → UAT host → Production host, back on the Orchestrator's
+ * ticket → Data move), and Writers stop, beside it, is a context link to the last three. Laid out, its area holds only
+ * it, so it goes a ticket to a row.
+ */
+export function lanesPlan(make: (id: string, over: Partial<SessionInfo>) => SessionInfo, wt: (branch: string) => string, now: number) {
+  const ids = LANES_TICKETS.map(([id]) => id);
+  const orchestrator = make("ln-orch", { title: "Orchestrator", role: "orchestrator", taskGroup: "5162", ticketId: "5162", tickets: ids, branch: "5162-orchestrator", cwd: wt("5162-orchestrator"), status: "idle", createdAt: now - 40 * 60_000 });
+  const step = (key: string, name: string, ticket: string, agent: "claude" | "codex", folder: Plan["steps"][number]["folder"] = "new") => ({ key, name, agent, folder, ticket, prompt: `Do {ticket}'s part: ${name.toLowerCase()}. Run the tests, commit, then call finish_step.` });
+  const plan: Plan = {
+    summary: "Move the backoffice onto VMs: Pathlight over a socket first, then CST, the UAT host and production in turn, and the data last. Writers stop for the move and tell UAT, production and the data move when they have.",
+    steps: [
+      step("pathlight", "Pathlight socket", "5160", "codex"),
+      step("writers", "Writers stop", "5163", "claude"),
+      step("cst", "CST on VMs", "5159", "codex"),
+      step("uat", "UAT host", "5161", "claude"),
+      step("prod", "Production host", "5162", "claude", "orchestrator"),
+      step("data", "Data move", "5158", "codex"),
+    ],
+    wires: [
+      { from: "me", to: "pathlight", type: "handoff" },
+      { from: "me", to: "writers", type: "handoff" },
+      { from: "pathlight", to: "cst", type: "handoff", when: "finished", gate: "ask" },
+      { from: "cst", to: "uat", type: "handoff", when: "finished", gate: "ask" },
+      { from: "uat", to: "prod", type: "handoff", when: "finished", gate: "ask" },
+      { from: "prod", to: "data", type: "handoff", when: "finished", gate: "automatic" },
+      { from: "writers", to: "uat", type: "context" },
+      { from: "writers", to: "prod", type: "context" },
+      { from: "writers", to: "data", type: "context" },
+    ],
+  };
+  return { orchestrator, held: { id: "pl-lanes", from: orchestrator.id, at: now - 5 * 60_000, plan } };
 }
 
 /**
@@ -401,7 +448,48 @@ async function pipelineAudit(out: Record<string, unknown>): Promise<void> {
   out.laid = {
     note: noteNow(),
     at: Object.fromEntries(["Orchestrator", "Coder 5115", "Coder 5110", "Verifier 5115", "Verifier 5110"].map((t) => [t, at(t)])),
-    captions: [...document.querySelectorAll<HTMLElement>('.ls-stage[data-area="5115"]')].map((c) => [c.textContent, Math.round(c.getBoundingClientRect().left)]),
+    captions: [...document.querySelectorAll<HTMLElement>('.ls-stage:not(.lane)[data-area="5115"]')].map((c) => [c.textContent, Math.round(c.getBoundingClientRect().left)]),
+    lanes: [...document.querySelectorAll<HTMLElement>('.ls-stage.lane[data-area="5115"]')].map((c) => [c.dataset.lane ?? null, Math.round(c.getBoundingClientRect().top)]),
+  };
+}
+
+/**
+ * ?lsPlan=lanes' plan opened: its sketch a ticket to a row, each lane's label and where its steps are; then laid out,
+ * its area tidied the same way, each lane captioned at its left.
+ */
+async function lanesAudit(out: Record<string, unknown>): Promise<void> {
+  const item = await trayItem(true);
+  await click(actionOf(item, "open"));
+  await sleep(900);
+  const sketch = dialog()?.querySelector<HTMLElement>(".tp-sketch");
+  const box = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+  };
+  out.sketch = {
+    lanes: sketch?.classList.contains("lanes") ?? null,
+    labels: [...(sketch?.querySelectorAll<HTMLElement>(".tp-lane") ?? [])].map((l) => ({ text: flat(l), title: l.title, at: box(l) })),
+    // a name cut short shows less than it holds
+    boxes: Object.fromEntries(
+      [...(sketch?.querySelectorAll<HTMLElement>(".tp-box") ?? [])].map((b) => {
+        const t = b.querySelector<HTMLElement>(".t")!;
+        return [b.dataset.step ?? "", { at: box(b), clipped: t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1 }];
+      })
+    ),
+    width: sketch ? box(sketch)[2] : null,
+    dialog: dialog() ? box(dialog()!)[2] : null,
+  };
+  await click(dialog()?.querySelector('button[data-act="layout"]'));
+  await sleep(3000);
+  const at = (title: string) => {
+    const el = [...document.querySelectorAll<HTMLElement>(".ls-world .ls-node, .ls-world .ls-ghost")].find((n) => (n.dataset.ws === "ln-orch" || title !== "Orchestrator") && n.querySelector(".lg-name, .ls-title, .ls-card-title")?.textContent?.startsWith(title));
+    const r = el?.getBoundingClientRect();
+    return r ? [Math.round(r.left), Math.round(r.top)] : null;
+  };
+  out.laid = {
+    note: noteNow(),
+    at: Object.fromEntries(["Orchestrator", "Pathlight socket", "Writers stop", "CST on VMs", "UAT host", "Production host", "Data move"].map((t) => [t, at(t)])),
+    lanes: [...document.querySelectorAll<HTMLElement>('.ls-stage.lane[data-area="5162"]')].map((c) => ({ text: flat(c), ticket: c.dataset.lane ?? null, at: box(c).slice(0, 2) })),
   };
 }
 
@@ -567,7 +655,14 @@ export function runPlanAudit(env: PlanAuditEnv, part: string): void {
       else if (part === "tickets") await ticketsAudit(env, out);
       else if (part === "perticket" || part === "perticketshot") await perTicketAudit(env, out, part === "perticketshot");
       else if (part === "pipeline") await pipelineAudit(out);
-      else if (part === "pipelineshot") {
+      else if (part === "lanes") await lanesAudit(out);
+      else if (part === "lanesshot" || part === "laneslaidshot") {
+        // the six-ticket plan's dialog left open, or laid out
+        const item = await trayItem(false);
+        actionOf(item, "open")?.click();
+        await sleep(900);
+        if (part === "laneslaidshot") dialog()?.querySelector<HTMLElement>('button[data-act="layout"]')?.click();
+      } else if (part === "pipelineshot") {
         const item = await trayItem(false);
         actionOf(item, "open")?.click();
         await sleep(900);

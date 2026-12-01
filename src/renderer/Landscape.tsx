@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { formatTokens, isErr, sanitizeSegment, totalTokens, type SessionInfo, type SessionMeter } from "../shared/types";
+import { formatTokens, isErr, sanitizeSegment, ticketIdOf, totalTokens, type SessionInfo, type SessionMeter } from "../shared/types";
 import { carriesWork, gateOf, settingsRefusal, stepRefusal, verdictDue, wireRefusal, wiresInOrder, type Wire, type WireSettings, type WireVerdict } from "../shared/wires";
 import { AREA_HEADER, AREA_PAD, CELL_ESTIMATE, GAP, LANDSCAPE_FONT, LOOSE_GROUP, boundsOf, colsRows, type Camera, type Landscape as Stored, type LandscapePatch, type LandscapeProblem, type Rect, type Size } from "../shared/landscape";
 import type { LandscapeSave, Migrating } from "./useLandscape";
@@ -132,6 +132,7 @@ import { WirePopover } from "./WirePopover";
 import { FinishStepPopover, type WireActs } from "./FinishStep";
 import { sendAlongWire } from "./wireSend";
 import { startTabDrag, type TabDrag } from "./tabDrag";
+import { usePipelines } from "./TicketPipeline";
 
 /** Where this window's camera was, kept between launches: a view preference, never part of landscape.json. */
 export const CAMERA_PREF = "mb.landscape.camera";
@@ -1694,6 +1695,14 @@ export function Landscape({
   const wireList = useMemo(() => wireViews(wireBook, layout, rooms), [wireBook, layout, rooms]);
   // what each column of a chain laid out along its wires is, over it
   const stageList = useMemo(() => stageCaptions(layout, wiresInOrder(wireBook?.book?.links ?? {}).map(([, w]) => w)), [layout, wireBook]);
+  // a ticket lane's caption names its ticket by its pipeline's title, else a session's on it; with neither, its number alone
+  const ticketPipelines = usePipelines();
+  const sessionTicketTitles = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of [...layout.tiles, ...layout.ghosts]) for (const s of [...t.members, ...(t.closed ?? [])]) if (s.ticketId && s.ticketTitle && !m.has(ticketIdOf(s.ticketId))) m.set(ticketIdOf(s.ticketId), s.ticketTitle);
+    return m;
+  }, [layout]);
+  const laneTitle = (ticket: string): string | null => ticketPipelines[ticket]?.title || sessionTicketTitles.get(ticket) || null;
   /** Where a step can be put in between stage columns (the + over the gap), while a pipeline's columns line up. */
   const gapList = useMemo(() => (pipeline ? stageGaps(layout, wiresInOrder(wireBook?.book?.links ?? {}).map(([id, w]) => ({ id, from: w.from, to: w.to, type: w.type }))) : []), [layout, wireBook, !!pipeline]);
   /** The sessions a wire joins to another drawn in their area: the cards of a pipeline, which show their model chip. */
@@ -3341,11 +3350,24 @@ export function Landscape({
               onGrab={(e) => grabArea(a.key, e)}
             />
           ))}
-          {stageList.map((c) => (
-            <div key={`${c.area}:${c.x}`} className="ls-stage" data-area={c.area} style={{ left: c.x, top: c.y + STAGE_CAPTION_H, ["--ls-inv" as string]: 1 / cam.current.zoom }}>
-              {c.text}
-            </div>
-          ))}
+          {stageList.map((c) =>
+            c.lane ? (
+              <div
+                key={`${c.area}:lane:${c.y}`}
+                className="ls-stage lane"
+                data-area={c.area}
+                data-lane={c.lane.ticket ?? ""}
+                style={{ left: c.x, top: c.y, ["--lw" as string]: c.w, ["--lh" as string]: c.lane.h, ["--ls-inv" as string]: 1 / cam.current.zoom }}
+              >
+                <b>{c.text}</b>
+                {c.lane.ticket && laneTitle(c.lane.ticket) && <span>{laneTitle(c.lane.ticket)}</span>}
+              </div>
+            ) : (
+              <div key={`${c.area}:${c.x}`} className="ls-stage" data-area={c.area} style={{ left: c.x, top: c.y + STAGE_CAPTION_H, ["--ls-inv" as string]: 1 / cam.current.zoom }}>
+                {c.text}
+              </div>
+            )
+          )}
           {band !== "cards" &&
             gapList.map((g) => (
               <button

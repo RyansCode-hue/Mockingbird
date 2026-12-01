@@ -52,7 +52,7 @@ import { assistantApi, openAssistantTab } from "./assistantStub";
 import { kickoffAsTicket, LAY_OUT_MAX, layOutPlan, parseTemplateBody, readTemplates, roomAsked, runsPerTicket, startsAtOrchestrator, ticketedLayOutPlan, ticketLine, ticketsLine, wireSettingsOf, withTicket, type DraftShape, type LayOutReply, type LayOutRequest, type TemplateBody, type TemplateDraft, type TemplateStep, type TemplateWire } from "../shared/pipelineTemplates";
 import { checkPlan, ME as PLAN_ME, orchestratorKickoff, readShownPlan, type Plan, type PlanContext, type PlanLaidOut, type PlanView } from "../shared/plans";
 import { asOrchestrated } from "../shared/pipelineEdit";
-import { boardPlan, councilPlan, laidPipeline, pipelinePlan, runPlanAudit, ticketsPlan } from "./planAudit";
+import { boardPlan, councilPlan, laidPipeline, lanesPlan, LANES_TICKETS, pipelinePlan, runPlanAudit, ticketsPlan } from "./planAudit";
 import { runPipelineAudit } from "./pipelineAudit";
 import { runPanelAudit } from "./panelAudit";
 import { WIRE_AREA, acrossBook, boardTemplates, gateBoardBook, gateMerges, gatePipeline, heldWaitsBook, manyWiresBook, placeWireBoard, runWiresAudit, stripBoardBook, stripBoardOf, twinBook, wireBoardBook, wireBoardSessions } from "./wiresAudit";
@@ -9865,12 +9865,27 @@ Object.assign(api, {
 // ---- W17: the Orchestrators' plans, as main's plans:* calls (src/main/plans.ts) ----
 // ?lsPlan (with ?lsWires): the wires board's area has an Orchestrator with a plan held for #5120 (planAudit.ts'
 // boardPlan); =room shares that area as a team room's; =gone holds it and then lets it go, as a newer plan would;
-// =council holds a Council's Orchestrator's plan instead, in the Council's own area on no ticket (councilPlan, W18).
+// =council holds a Council's Orchestrator's plan instead, in the Council's own area on no ticket (councilPlan, W18);
+// =lanes an Orchestrator's plan on six tickets, in its own area 5162 (lanesPlan), each ticket's pipeline with its title.
 const lsPlanQ = params.get("lsPlan");
-const planOrch = wireBoard && lsPlanQ !== null ? (lsPlanQ === "council" ? councilPlan(session, WT, now) : lsPlanQ === "tickets" ? ticketsPlan(session, WT, now) : lsPlanQ === "pipeline" ? pipelinePlan(session, WT, now) : boardPlan(session, WT, now)) : null;
+const planOrch =
+  wireBoard && lsPlanQ !== null
+    ? lsPlanQ === "council"
+      ? councilPlan(session, WT, now)
+      : lsPlanQ === "tickets"
+        ? ticketsPlan(session, WT, now)
+        : lsPlanQ === "pipeline"
+          ? pipelinePlan(session, WT, now)
+          : lsPlanQ === "lanes"
+            ? lanesPlan(session, WT, now)
+            : boardPlan(session, WT, now)
+    : null;
+if (planOrch && lsPlanQ === "lanes") for (const [id, title] of LANES_TICKETS) pipelines[id] = { ticketId: id, title, stage: "coding", history: [{ at: now - 60 * min, stage: "coding" }], prs: [], feedback: [], drafts: [], checks: {} };
 if (planOrch && lsPlanQ === "council") councils[0].implementedIn = planOrch.orchestrator.id;
 if (planOrch) {
   sessions.push(planOrch.orchestrator);
+  // ?lsBusy (with ?lsPlan=lanes): 5162 holds a workspace of its own too, so the plan goes in lanes under what it holds
+  if (lsPlanQ === "lanes" && params.has("lsBusy")) sessions.push(session("ln-spike", { title: "Spike: VM sizes", taskGroup: "5162", ticketId: "5162", status: "idle", createdAt: now - 50 * 60_000 }));
   const like = team.rooms.find((r) => r.admin === ME) ?? team.rooms[0];
   if (lsPlanQ === "room" && like && !team.rooms.some((r) => r.groupKey === WIRE_AREA)) team.rooms.push({ ...clone(like), id: "R5120ccccccccccccccccc", name: "#5120 Donor export", groupKey: WIRE_AREA });
 }

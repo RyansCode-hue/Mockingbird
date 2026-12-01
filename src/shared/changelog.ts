@@ -42,6 +42,15 @@ const u = (text: string): Change => ({ kind: "ui", text });
 /** Newest first. */
 export const CHANGELOG: Release[] = [
   {
+    version: "1.9.2",
+    date: "2026-12-01",
+    items: [
+      u("A plan or pipeline on several tickets lays out a ticket to a row, each row labelled with its ticket"),
+      u("A plan's sketch shows each ticket's row, step names in full, and context links that don't cross"),
+      p("Laid out into a busy area, a plan's steps go in rows under what's there, and nothing else moves"),
+    ],
+  },
+  {
     version: "1.9.1",
     date: "2026-12-01",
     items: [
