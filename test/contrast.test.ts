@@ -65,8 +65,30 @@ const filled: [string, string][] = [
   ["--on-teal", "--teal"],
 ];
 
+// glass (the floating chrome): its tint over what can be under it, the canvas or a card, with and without the top
+// highlight, and every text colour on it; a lit tab or tool's label on its fill over the glass
+const glassUnder = ["--canvas", "--card"];
+const glassText = ["--text-1", "--text-2", "--text-3", "--text-4", "--amber-ink", "--amber-text", "--teal-text", "--red", "--git-add", "--m-0", "--m-1", "--m-2", "--m-3", "--m-4", "--m-5", "--area-red", "--area-green", "--area-brown", "--area-slate"];
+const litText = ["--text-1", "--text-2"];
+function glassGrounds(color: (v: string) => RGBA): [string, RGBA, string[]][] {
+  return glassUnder.flatMap((u) => {
+    const tint = over(color("--glass-tint"), color(u));
+    const lit = over(color("--glass-hi"), tint);
+    return [
+      [`glass on ${u}`, tint, glassText],
+      [`glass's highlight on ${u}`, lit, glassText],
+      [`--fill-selected on glass on ${u}`, over(color("--fill-selected"), lit), litText],
+      [`--fill-2 on glass on ${u}`, over(color("--fill-2"), lit), litText],
+    ] as [string, RGBA, string[]][];
+  });
+}
+
 function failures(t: Record<string, string>): string[] {
-  const color = (v: string) => parse(v.startsWith("--") ? t[v] : v);
+  const color = (v: string): RGBA => {
+    const ref = v.match(/^var\((--[a-z0-9-]+)\)$/);
+    if (ref) return color(ref[1]);
+    return v.startsWith("--") ? color(t[v]) : parse(v);
+  };
   const grounds = [
     ...surfaces.map((s) => [s, color(s)] as const),
     ...layered.map(([fill, base]) => [`${fill} on ${base}`, over(color(fill), color(base))] as const),
@@ -79,6 +101,7 @@ function failures(t: Record<string, string>): string[] {
   for (const fg of text) for (const [name, bg] of grounds) check(fg, name, bg);
   for (const [fg, tint] of tinted) for (const g of chipGrounds) check(fg, `${tint} on ${g}`, over(color(tint), color(g)));
   for (const [fg, bg] of filled) check(fg, bg, color(bg));
+  for (const [name, bg, fgs] of glassGrounds(color)) for (const fg of fgs) check(fg, name, bg);
   return bad;
 }
 
@@ -160,5 +183,11 @@ describe("the design tokens' contrast", () => {
     expect(contrast(parse("#000000"), parse("#ffffff"))).toBeCloseTo(21, 5);
     expect(contrast(over(parse("rgba(0, 0, 0, .5)"), parse("#ffffff")), parse("#ffffff"))).toBeGreaterThan(3);
     for (const tokens of Object.values(themes)) for (const s of surfaces) expect(parse(tokens[s])[3]).toBe(1);
+    // what glass composites over is opaque, and the glass itself is translucent
+    for (const tokens of Object.values(themes)) {
+      for (const u of glassUnder) expect(parse(tokens[u])[3]).toBe(1);
+      expect(parse(tokens["--glass-tint"])[3]).toBeLessThan(1);
+      expect(parse(tokens["--glass-solid"])[3]).toBe(1);
+    }
   });
 });

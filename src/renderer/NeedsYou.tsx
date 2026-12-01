@@ -6,6 +6,7 @@ import { LOOSE_GROUP } from "../shared/landscape";
 import { agoShort, plural } from "../shared/format";
 import { DIALOG_OPENED, type DialogOpened } from "./Modal";
 import { AnchoredPopover } from "./Popover";
+import { BellIcon } from "./Icons";
 import { ANSWER_GUARD_MS, cameraWait, keyClick, useHeldOff, useSettledRows } from "./answerGuard";
 import { usePersisted } from "./prefs";
 import { shortAreaName } from "./landscapeModel";
@@ -253,7 +254,8 @@ export function NeedsYou({
           onStep(dir, null);
         }}
       >
-        Needs you
+        <BellIcon />
+        <span className="ny-l">Needs you</span>
         {n > 0 && <span className="ny-n">{n}</span>}
       </button>
       {open && btn.current && (

@@ -105,7 +105,7 @@ function ProblemText({ problem, onCopyFix }: { problem: SuggestProblem; onCopyFi
 }
 
 /**
- * The top bar's version label and its What's new popover: this version's
+ * The brand's version label (the window's corner) and its What's new popover: this version's
  * changes, earlier versions and what's coming next as fold-outs, and Suggest
  * something, which files a GitHub issue through the user's own gh once they've
  * seen exactly what will be posted.

@@ -458,8 +458,8 @@ describe.skipIf(!local)("what wasn't aimed at a wire's popovers or its drag", ()
   // 1600 × 1000 inside the window (its frame is 87 px): the cameras put the wire near the window's foot, so its menu and
   // its settings both come up above the pointer, the form over the Settings… row
   it.each([
-    ["Shape → Builder", "lsCamera=0,2340,1", "wb-sent"],
-    ["Shape → Docs", "lsCamera=0,2470,1", "wb-context"],
+    ["Shape → Builder", "lsCamera=0,2394,1", "wb-sent"],
+    ["Shape → Docs", "lsCamera=0,2524,1", "wb-context"],
   ])("a double click on %s's Settings… changes nothing on the form that comes up under it; settled, a click there counts", async (_w, camera, id) => {
     const d = (await audit(`${camera}&landscapeWiresAudit=double&dblWire=${id}`, "1600x1087", 120_000)) as unknown as Double;
     // the form comes up under the row: its second click lands on one of its controls

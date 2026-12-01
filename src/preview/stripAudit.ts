@@ -92,6 +92,9 @@ export function runStripAudit(env: StripAuditEnv): void {
       if (row()) break;
       await click(chev);
     }
+    // the tree's list scrolls: a row below its foot is scrolled to first, as a person would
+    row()?.scrollIntoView({ block: "nearest" });
+    await sleep(100);
     await click(row());
     await sleep(300);
   };

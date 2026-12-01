@@ -576,16 +576,25 @@ async function placePart(env: NeedsAuditEnv, out: Record<string, unknown>): Prom
 
 async function barPart(out: Record<string, unknown>): Promise<void> {
   const bar = document.querySelector<HTMLElement>(".topbar")!;
+  // one line: its words' boxes all centred on one level (a button can be taller than its line, so not by its height)
   const one = (el: HTMLElement | null) => {
     if (!el) return null;
     const line = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3;
-    const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom) + parseFloat(getComputedStyle(el).borderTopWidth) + parseFloat(getComputedStyle(el).borderBottomWidth);
-    return { text: el.textContent?.trim() ?? "", oneLine: el.getBoundingClientRect().height <= pad + line * 1.5 + 2, cut: el.scrollWidth > el.clientWidth + 1 };
+    const mids: number[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.textContent?.trim()) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      for (const b of r.getClientRects()) mids.push(b.top + b.height / 2);
+    }
+    const oneLine = mids.length > 0 && Math.max(...mids) - Math.min(...mids) < line / 2;
+    return { text: el.textContent?.trim() ?? "", oneLine, cut: el.scrollWidth > el.clientWidth + 1 };
   };
   out.width = window.innerWidth;
-  out.buttons = [one(document.querySelector<HTMLElement>(".ny-btn")), one(document.querySelector<HTMLElement>(".topbar > button.primary"))];
+  out.buttons = [one(document.querySelector<HTMLElement>(".ny-btn")), one(document.querySelector<HTMLElement>(".topbar .tb-new"))];
   out.barOverflows = bar.scrollWidth > bar.clientWidth + 1;
-  // the amber button's text against what's under it: its own fill over the top bar
+  // the button's text against what's under it: its own fill over its capsule's glass over the canvas
   const rgba = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number).concat(1).slice(0, 4);
   const lum = ([r, g, b]: number[]) => {
     const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -594,7 +603,8 @@ async function barPart(out: Record<string, unknown>): Promise<void> {
   const over = (top: number[], under: number[]) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3]));
   const btn = document.querySelector<HTMLElement>(".ny-btn.on");
   if (btn) {
-    const barBg = rgba(getComputedStyle(bar).backgroundColor);
+    const capsule = btn.closest<HTMLElement>(".tb-right") ?? bar;
+    const barBg = over(rgba(getComputedStyle(capsule).backgroundColor), rgba(getComputedStyle(document.querySelector<HTMLElement>(".app")!).backgroundColor));
     const bg = over(rgba(getComputedStyle(btn).backgroundColor), barBg);
     const fg = over(rgba(getComputedStyle(btn).color), bg);
     const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
@@ -645,7 +655,7 @@ async function closedPart(env: NeedsAuditEnv, out: Record<string, unknown>): Pro
 
 async function aroundDismissPart(out: Record<string, unknown>): Promise<void> {
   const height = (selector: string) => box(document.querySelector(selector))?.h ?? null;
-  const bar = () => ({ needs: height(".ny-btn"), bottom: (() => { const b = box(document.querySelector(".ny-btn")); return b ? b.y + b.h : null; })(), neighbour: height(".topbar > button.primary") });
+  const bar = () => ({ needs: height(".ny-btn"), bottom: (() => { const b = box(document.querySelector(".ny-btn")); return b ? b.y + b.h : null; })(), neighbour: height(".topbar .tb-new") });
   const ids = () => tray().items.map((i) => i.id!);
   out.barWithCount = bar();
   armFocus(vp());

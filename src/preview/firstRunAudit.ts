@@ -1313,8 +1313,9 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
   await sleep(800);
   const bar = q(".topbar")!;
   const barBox = box(bar);
-  const tops = [...bar.children].filter((c) => !c.classList.contains("spacer") && !c.classList.contains("tb-probe"));
-  const named = tops.map((c) => ({ name: c.textContent?.trim() ?? "", box: box(c) }));
+  // what's on the bar: the controls in its two capsules (an icon button by its label)
+  const tops = [...bar.querySelectorAll(":scope > .tabs > *, :scope > .tb-right > *")].filter((c) => !c.classList.contains("tb-probe"));
+  const named = tops.map((c) => ({ name: c.textContent?.trim() || c.getAttribute("aria-label") || "", box: box(c) }));
   out.items = named.map((n) => n.name);
   out.tabs = qs(".tabs .tab").map((t) => t.textContent?.trim());
   out.more = q(".tb-more")?.textContent?.trim() ?? null;
@@ -1493,7 +1494,7 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
   if (params.get("case") === "tab") {
     await clickOn(qs(".tab").find((t) => t.textContent?.trim() === "Dashboard")!);
     await sleep(400);
-    await clickOn(q(".topbar > button.primary")!);
+    await clickOn(q(".topbar .tb-new")!);
     await sleep(300);
     out.fromDashboard = { dialog: q(".modal.ns h3")?.textContent ?? null, menu: !!q(".mb-ctx"), tab: q(".tab.on")?.textContent?.trim() ?? null };
     await afterEsc();
@@ -1525,8 +1526,12 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
     await sleep(200);
     const settings = qs(".mb-ctx:not(.mb-ghost) button").find((b) => /Settings/.test(b.textContent ?? ""));
     out.hadShortcutRow = !!shortcut;
-    if (settings) {
-      await clickOn(settings);
+    // Settings from the menu when it folded there, else from its gear on the bar
+    const gear = q(".topbar .tb-settings");
+    if (!settings && gear) await afterEsc();
+    const toSettings = settings ?? gear;
+    if (toSettings) {
+      await clickOn(toSettings);
       await sleep(350);
       out.toSettings = !!q(".set-nav");
     }
@@ -1536,7 +1541,7 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
   // + New: the create menu at the view's centre, in the area there when there's one, placing what it makes there
   await fit();
   const before = keyboard();
-  await clickOn(q(".topbar > button.primary")!);
+  await clickOn(q(".topbar .tb-new")!);
   await sleep(250);
   const v = box(vp())!;
   const c = ctxBox();
@@ -1558,7 +1563,7 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
   })?.dataset.area ?? null;
 
   // a row's dialog takes the keyboard, whatever it fills in as it opens
-  await clickOn(q(".topbar > button.primary")!);
+  await clickOn(q(".topbar .tb-new")!);
   await sleep(250);
   await clickOn(qs(".mb-ctx:not(.mb-ghost) button").find((b) => /Terminal…/.test(b.textContent ?? ""))!);
   await sleep(700);
@@ -1567,7 +1572,7 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
 
   // from its menu, Claude… makes a workspace that overlaps nothing
   const namesBefore = new Set(env.sessions().map((s) => s.id));
-  await clickOn(q(".topbar > button.primary")!);
+  await clickOn(q(".topbar .tb-new")!);
   await sleep(250);
   const claude = qs(".mb-ctx:not(.mb-ghost) button").find((b) => /Claude…/.test(b.textContent ?? ""));
   await clickOn(claude!);
@@ -1596,7 +1601,7 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
     await giveLandscape();
     await press("Enter");
     await sleep(300);
-    await clickOn(q(".topbar > button.primary")!);
+    await clickOn(q(".topbar .tb-new")!);
     await sleep(250);
     const m = q(".mb-ctx:not(.mb-ghost)");
     const p = m && middle(m);
@@ -1615,7 +1620,7 @@ async function barPart(env: FirstRunEnv, out: Record<string, unknown>): Promise<
     await press("Enter");
     await sleep(300);
     const before5 = new Set(env.sessions().map((s) => s.id));
-    await clickOn(q(".topbar > button.primary")!);
+    await clickOn(q(".topbar .tb-new")!);
     await sleep(250);
     await clickOn(qs(".mb-ctx:not(.mb-ghost) button").find((b) => /Terminal…/.test(b.textContent ?? ""))!);
     await sleep(700);

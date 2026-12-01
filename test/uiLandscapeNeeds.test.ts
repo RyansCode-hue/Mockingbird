@@ -607,7 +607,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     expect(f.undone).toEqual({ ids: [f.last], keyboard: "tray" });
     expect(f.undoneN).toEqual({ moved: true, keyboard: "tray", open: true });
     // the button is one height beside its neighbour, with its count or without, so the tray under it never moves
-    expect(f.barWithCount.needs).toBe(24);
+    expect(f.barWithCount.needs).toBe(30);
     expect(f.barWithCount.needs).toBe(f.barWithCount.neighbour);
     expect(f.barNoCount).toEqual(f.barWithCount);
     // a dialog or the palette opening puts the tray away, and Esc leaves the keyboard on its button
@@ -734,11 +734,11 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
 
   // W15 review: each size puts one of the dialog's buttons that make something under the tray's button that opened it
   const LANDINGS = [
-    { query: "prRequest", size: "1440x660", item: "ticket:5102", action: "open", on: "Approve" },
-    { query: "prRequest", size: "1440x800", item: "ticket:5102", action: "open", on: "Done" },
-    { query: "prRequest", size: "1440x420", item: "pr:5101:dev", action: "dismissRequest", on: "Dismiss the request" },
-    { query: "prRequest=notes", size: "1440x520", item: "ticket:5102", action: "open", on: "Post to ADO" },
-    { query: "prRequest=notes", size: "1440x880", item: "ticket:5102", action: "open", on: "Done" },
+    { query: "prRequest", size: "1440x704", item: "ticket:5102", action: "open", on: "Approve" },
+    { query: "prRequest", size: "1500x792", item: "ticket:5102", action: "open", on: "Done" },
+    { query: "prRequest", size: "1440x464", item: "pr:5101:dev", action: "dismissRequest", on: "Dismiss the request" },
+    { query: "prRequest=notes", size: "1440x564", item: "ticket:5102", action: "open", on: "Post to ADO" },
+    { query: "prRequest=notes", size: "1500x885", item: "ticket:5102", action: "open", on: "Done" },
   ] as const;
 
   it(
@@ -933,7 +933,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     expect(r.kept).toEqual({ text: "Mine, kept.", newer: null, post: false, discard: false, by: null, calls: [{ fn: "pipelineDraftEdit", args: ["5102", "d-notes-3", "Mine, kept."] }] });
   });
 
-  it("keeps the top bar's buttons on one line at 860 px, and the amber button readable in the light theme", async () => {
+  it("keeps the top bar's buttons on one line at 860 px, and the Needs you button readable in the light theme", async () => {
     const d = await run<BarAudit>("d", "joinRequest=later", "860x600");
     expect(d.error).toBeUndefined();
     expect(d.width).toBe(860);

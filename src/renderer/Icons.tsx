@@ -151,6 +151,20 @@ export const BellIcon = () => (
   </Icon>
 );
 
+/** Two sliders: Settings, in the toolbar. */
+export const SettingsIcon = () => (
+  <Icon>
+    <path d="M2.75 5h6.5M12 5h1.25M2.75 11h1.75M7.25 11h6M10.5 3.5v3M5.75 9.5v3" />
+  </Icon>
+);
+
+/** A window with a panel at its left: the side bar, folded or shown. */
+export const SideBarIcon = () => (
+  <Icon>
+    <path d="M2.5 3.5h11v9h-11zM6.5 3.5v9" />
+  </Icon>
+);
+
 /** A struck-through bell: this session's notifications are muted. */
 export const BellOffIcon = () => (
   <Icon>

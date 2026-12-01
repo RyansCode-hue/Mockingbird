@@ -3464,7 +3464,7 @@ if (params.has("keysSheet"))
     click(".tb-more");
     setTimeout(() => [...document.querySelectorAll<HTMLElement>(".mb-ctx button")].find((b) => b.textContent?.includes("? Shortcuts"))?.click(), 300);
   }, 1000);
-if (params.has("newMenu")) setTimeout(() => click(".topbar > button.primary"), 1000);
+if (params.has("newMenu")) setTimeout(() => click(".topbar .tb-new"), 1000);
 if (params.has("lsTourStep")) for (let i = 0; i < Number(params.get("lsTourStep")); i++) setTimeout(() => click('.ls-tour-card [data-act="next"]'), 1000 + i * 200);
 // S8: ?landscapeFirstRunAudit=k|t|e|b works the shortcuts sheet, the tour, the empty landscape and the top bar (firstRunAudit.ts) for test/uiLandscapeFirstRun.test.ts
 if (params.has("landscapeFirstRunAudit")) {
@@ -4008,6 +4008,143 @@ if (params.has("motionMoments")) {
     const tag = document.createElement("script");
     tag.type = "application/json";
     tag.id = "mb-motion-moments";
+    tag.textContent = JSON.stringify(out);
+    document.body.appendChild(tag);
+  });
+}
+// ?sideRailAudit (with ?motion=full or reduce): the landscape's side bar folded to its rail and shown again each way
+// there is: folded by its button and shown by it; folded by ⌘\ and shown by a tool's icon on the rail (Explorer, whose
+// window opens too); folded by the button and shown by ⌘\. The first fold and show list the animations they started
+// (what moved, the property, its duration and delay); every change has its animations finished rather than waited
+// on, then reads where everything ended: the corner capsule and whether its fold button is what a click there reaches,
+// the panel and its icons, whether the brand and the tree show, the content's top and left edges and the status
+// pill's, the views' centre against the toolbar's and their room beside the capsules, and mb.side. Written into
+// <script id="mb-side-rail-audit"> for test/uiSideRail.test.ts.
+if (params.has("sideRailAudit")) {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const q = (s: string) => document.querySelector<HTMLElement>(s);
+  const box = (el: Element | null) => {
+    const r = el?.getBoundingClientRect();
+    return r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null;
+  };
+  /** What an animation moved, by name: the rail's frame (.app's ::before), the panel, the capsule, an icon, the tree, the
+   * content (by its class), the views' control, the status pill; null for anything else. */
+  const NAMES: [string, string | ((el: Element) => string)][] = [
+    [".app", "frame"],
+    [".sidebar", "panel"],
+    [".side-chrome, .side-chrome *", "capsule"],
+    [".ab-btn", (el) => `icon:${el.getAttribute("data-view")}`],
+    [".side-inner", "tree"],
+    [".body > *", (el) => el.className.toString().split(" ")[0]],
+    [".topbar > .tabs", "views"],
+    [".statusbar", "status"],
+  ];
+  const what = (el: Element): string | null => {
+    const hit = NAMES.find(([sel]) => el.matches(sel));
+    return hit ? (typeof hit[1] === "string" ? hit[1] : hit[1](el)) : null;
+  };
+  const finite = (a: Animation) => Number.isFinite(a.effect?.getComputedTiming().activeDuration ?? Infinity);
+  const started = () =>
+    document.getAnimations().flatMap((a) => {
+      const effect = a.effect as KeyframeEffect | null;
+      const who = effect?.target ? what(effect.target) : null;
+      if (!effect || !who || !finite(a)) return [];
+      const prop =
+        a instanceof CSSTransition
+          ? a.transitionProperty
+          : [...new Set(effect.getKeyframes().flatMap((k) => Object.keys(k).filter((p) => !["offset", "computedOffset", "easing", "composite"].includes(p))))].join(",");
+      const t = effect.getTiming();
+      return [{ what: who, prop, ms: Number(t.duration), delay: Number(t.delay ?? 0) }];
+    });
+  const finish = async () => {
+    for (let i = 0; i < 5; i++) {
+      await sleep(30);
+      for (const a of document.getAnimations()) if (finite(a)) a.finish();
+    }
+    await sleep(30);
+  };
+  const state = () => {
+    const panel = q(".sidebar")!;
+    const capsule = box(q(".side-chrome"))!;
+    const toggle = q(".side-chrome .side-toggle")!;
+    const views = box(q(".topbar > .tabs"))!;
+    const bar = box(q(".topbar"))!;
+    const right = box(q(".topbar > .tb-right"))!;
+    const brand = getComputedStyle(q(".side-chrome .brand")!);
+    const tree = getComputedStyle(q(".sidebar .side-inner")!);
+    const main = box(q(".body > .main"))!;
+    // the panel as it shows: its box, less what its clip takes off its right (folded, all but the rail)
+    const clip = getComputedStyle(panel).clipPath.match(/inset\(([^)]*)\)/)?.[1].split(" round")[0].trim().split(/\s+/).map(parseFloat) ?? [0];
+    const clipRight = Math.max(0, clip[clip.length === 1 ? 0 : 1] ?? 0);
+    const t = toggle.getBoundingClientRect();
+    return {
+      capsule,
+      toggle: {
+        ...box(toggle),
+        label: toggle.getAttribute("aria-label"),
+        title: toggle.getAttribute("title"),
+        expanded: toggle.getAttribute("aria-expanded"),
+        reached: document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2)?.closest(".side-toggle") === toggle,
+      },
+      brand: { opacity: brand.opacity, visibility: brand.visibility, version: !!q(".side-chrome .brand .ver") },
+      panel: { ...box(panel)!, w: Math.round(panel.getBoundingClientRect().width - clipRight) },
+      collapsed: panel.classList.contains("collapsed"),
+      icons: [...panel.querySelectorAll(".activitybar .ab-btn")].map(box),
+      // what a click at each icon's middle reaches: the icon itself
+      iconsReached: [...panel.querySelectorAll(".activitybar .ab-btn")].every((b) => {
+        const r = b.getBoundingClientRect();
+        return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".ab-btn") === b;
+      }),
+      tree: { display: tree.display, opacity: tree.opacity },
+      main: { x: main.x, y: main.y },
+      status: box(q(".statusbar"))!.x,
+      bar: { x: bar.x, w: bar.w },
+      viewsCentre: views.x + views.w / 2,
+      barCentre: bar.x + bar.w / 2,
+      viewsFromCapsule: views.x - (capsule.x + capsule.w),
+      viewsToRight: right.x - (views.x + views.w),
+      saved: localStorage.getItem("mb.side"),
+      files: !!q('.ls-window[data-tool="files"]'),
+    };
+  };
+  const key = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "\\", code: "Backslash", metaKey: true, bubbles: true, cancelable: true }));
+  const toggle = () => q(".side-chrome .side-toggle")!.click();
+  waitFor(".side-chrome .side-toggle", async () => {
+    const out: Record<string, unknown> = {};
+    try {
+      await sleep(600);
+      await finish();
+      out.before = state();
+      // React commits a click's change in a microtask: the animations are read once it has
+      toggle();
+      await sleep(0);
+      out.folding = started();
+      await finish();
+      out.folded = state();
+      toggle();
+      await sleep(0);
+      out.showing = started();
+      await finish();
+      out.shown = state();
+      key();
+      await finish();
+      out.foldedByKey = state();
+      q('.sidebar .ab-btn[data-view="explorer"]')!.click();
+      await finish();
+      out.shownByIcon = state();
+      toggle();
+      await finish();
+      out.foldedAgain = state();
+      key();
+      await finish();
+      out.shownByKey = state();
+    } catch (err) {
+      out.error = String((err as Error)?.stack ?? err);
+    }
+    out.mode = document.documentElement.dataset.motion;
+    const tag = document.createElement("script");
+    tag.type = "application/json";
+    tag.id = "mb-side-rail-audit";
     tag.textContent = JSON.stringify(out);
     document.body.appendChild(tag);
   });
@@ -5034,7 +5171,8 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
       await sleep(80);
 
       // a dialog open over a kept-open peek has Space and Esc first: Esc closes the dialog, and the peek stays
-      document.querySelector<HTMLElement>(".help-link")!.click();
+      // the guide, by ⌘/ (its other ways in are the shortcuts sheet's foot and ⌘K)
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true, cancelable: true }));
       await sleep(300);
       const dialog = !!document.querySelector(".modal-back:not(.mb-ghost)");
       const target = document.activeElement ?? document.body;
@@ -5784,8 +5922,15 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
     b.click();
     await sleep(500);
   };
+  /** A view of the toolbar picked: its tab, or its row in »'s menu when the window is too narrow for it. */
   const topTab = async (label: string) => {
-    [...document.querySelectorAll<HTMLElement>(".tab")].find((b) => b.textContent?.trim() === label)!.click();
+    const tab = [...document.querySelectorAll<HTMLElement>(".tab")].find((b) => b.textContent?.trim() === label);
+    if (tab) tab.click();
+    else {
+      document.querySelector<HTMLElement>(".topbar .tb-more")!.click();
+      await sleep(250);
+      [...document.querySelectorAll<HTMLElement>(".mb-ctx:not(.mb-ghost) button")].find((b) => (b.querySelector(".mb-ctx-t")?.textContent ?? b.textContent ?? "").trim().startsWith(label))!.click();
+    }
     await sleep(700);
   };
   const at100 = async (key: string) => {
@@ -6086,11 +6231,17 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
     await sleep(300);
   };
   const selectAreaAt = (key: string) => clickBare(bareAt(key));
-  /** Area `key` brought to zoom `z` by a pinch about its top edge, so its top stays where it was on screen (60 px down at least). */
+  /** Area `key` brought to zoom `z` by a pinch about its top edge, so its top stays where it was on screen: 84 px down at
+   * least (room above it for its name line and the bar, 74 px), the landscape scrolled down first when it's higher. */
   const zoomOnArea = async (key: string, z: number) => {
     const v = vp().getBoundingClientRect();
+    for (let i = 0; i < 8 && box(areaEl(key))!.top - v.top < 84; i++) {
+      const down = 84 - (box(areaEl(key))!.top - v.top);
+      vp().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: v.left + v.width / 2, clientY: v.top + v.height / 2, deltaY: -down }));
+      await sleep(120);
+    }
     const r = box(areaEl(key))!;
-    const p = { x: Math.max(10, Math.min(v.width - 10, r.left + 40 - v.left)), y: Math.max(60, Math.min(v.height - 10, r.top - v.top)) };
+    const p = { x: Math.max(10, Math.min(v.width - 10, r.left + 40 - v.left)), y: Math.min(v.height - 10, r.top - v.top) };
     await pinchTo(z, p);
     await sleep(500);
   };

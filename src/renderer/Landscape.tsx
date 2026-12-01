@@ -795,9 +795,11 @@ export function Landscape({
     }
     if (v) {
       v.classList.toggle("ls-mouse-off", !mouseAt(next.zoom));
+      // the dots under the world (styles.css: .ls-viewport::before), which run on past the view under the chrome
       const step = DOTS * next.zoom * (next.zoom < 0.4 ? 4 : 1);
-      v.style.backgroundSize = `${step}px ${step}px`;
-      v.style.backgroundPosition = `${-next.x * next.zoom}px ${-next.y * next.zoom}px`;
+      v.style.setProperty("--ls-dots", `${step}px`);
+      v.style.setProperty("--ls-dots-x", `${-next.x * next.zoom}px`);
+      v.style.setProperty("--ls-dots-y", `${-next.y * next.zoom}px`);
     }
     if (next.zoom !== zoomWas.current) {
       zoomWas.current = next.zoom;

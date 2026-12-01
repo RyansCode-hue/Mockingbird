@@ -1048,7 +1048,7 @@ describe.skipIf(!local)("the Assistant's tab, looked at", () => {
       const tab = $(".as-tab");
       return {
         theme: document.documentElement.dataset.theme ?? "dark",
-        bg: bgOf(tab) === bgOf($(".sidebar")) && getComputedStyle($(".sidebar")).backgroundColor === token("--bg-sidebar"),
+        bg: bgOf(tab) === bgOf($(".sidebar")) && getComputedStyle($(".sidebar")).backgroundColor === token("--glass-tint"),
         title: getComputedStyle($(".as-head .side-title")).color === token("--text-4"),
         danger: getComputedStyle($('[data-card="c3"] .as-card-t')).color === token("--red"),
         tabBg: bgOf(tab),

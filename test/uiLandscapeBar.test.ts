@@ -234,10 +234,11 @@ describe.skipIf(!local)("the selection bar", () => {
   }, 120_000);
 
   it("folds its last buttons behind » in a narrow window, and remembers the second row", async () => {
-    const c = await run<C>("c", "side=closed", "640x800");
+    // a view narrow enough that the room area's header folds two of its buttons
+    const c = await run<C>("c", "side=closed", "672x800");
     expect(c.error).toBeUndefined();
     const f = c.fold;
-    expect(f.viewW).toBeLessThanOrEqual(640);
+    expect(f.viewW).toBeLessThanOrEqual(596);
     // the room's tools stay; Ask for status and Tools ▾ fold, ⋯ never
     expect(f.folded).toMatchObject({ row: ["Chat · 2", "Board", "Members ▾", "Follow Nick", "» 2 more", "⋯"], row2: [], inView: true });
     expect(f.folded.rect.w).toBeLessThanOrEqual(f.viewW - 16);

@@ -19,7 +19,7 @@ import { DragLabel, installDragListeners } from "./drag";
 import { resumeExited } from "./resumeFlow";
 import { OVERLAYS, inEditor, ownsKeys } from "./keys";
 import { closeAsks, closeStep, closeWaits, groupChoices, ownWorktree, queueClose, sessionHolding, sessionOutline, startedSince, titleOf, worktreeGone } from "./appModel";
-import { FilesIcon, FolderIcon, ChevronIcon, SessionsIcon, SourceControlIcon, SearchIcon, RunDebugIcon, UpdateIcon, NoteIcon, SparkleIcon } from "./Icons";
+import { FilesIcon, FolderIcon, ChevronIcon, SessionsIcon, SourceControlIcon, SearchIcon, RunDebugIcon, UpdateIcon, NoteIcon, SparkleIcon, SideBarIcon } from "./Icons";
 import { ActionBar, pickActions, useContextMenu, type Action, type MenuEntry } from "./ContextMenu";
 import { RunView } from "./RunView";
 import { Popover } from "./Popover";
@@ -140,6 +140,8 @@ const SIDE_VIEWS: { id: SideView; label: string; keys?: string; Icon: () => Reac
   // team rooms: team chat (the icon carries its own unread badge)
   { id: "room", label: "Team room", Icon: TeamRoomIcon },
 ];
+/** The side bar's panel folded to its rail: its width, px (styles.css's --rail-w). */
+const SIDE_RAIL_W = 56;
 /** The rail while a workspace is in focus: the area tree and the tools that dock beside the workspace (FocusPanel), then the Assistant. */
 const FOCUS_VIEWS: ReadonlySet<SideView> = new Set<SideView>(["sessions", "explorer", "scm", "run"]);
 
@@ -364,13 +366,38 @@ function App() {
   const sideHidden = slot === null;
   /** The side bar shows the area tree (or the Team view's room list in its place). */
   const treeShown = slot === "tree";
-  // the side bar's width snaps (the landscape re-fits once); shown again, its contents slide in from the rail
-  const sideInner = useRef<HTMLDivElement>(null);
+  const appEl = useRef<HTMLDivElement>(null);
+  const bodyEl = useRef<HTMLDivElement>(null);
+  const chromeEl = useRef<HTMLDivElement>(null);
+  const onLandscapeTab = tab === "sessions";
+  // Off the landscape the toolbar starts where the corner capsule ends: --lead-w, kept as the capsule changes width,
+  // with no render of its own. On the landscape the side bar's width places it (styles.css, --content-left)
+  useLayoutEffect(() => {
+    const a = appEl.current;
+    const c = chromeEl.current;
+    if (!a || !c) return;
+    const put = () => a.style.setProperty("--lead-w", `${Math.ceil(c.offsetLeft + c.offsetWidth)}px`);
+    put();
+    const ro = new ResizeObserver(put);
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, []);
+  // The side bar's panel folding to its rail and back: its width, its icons and its fading parts are CSS transitions
+  // (styles.css); the corner capsule above it stays as it is. Everything right of the panel is laid out at its new
+  // place at once, then slides there from the old one (transform only, so a terminal in focus is sized once): the
+  // content by the whole change, the views' control, centred over it, by half
   const sideWasHidden = useRef(sideHidden);
   useLayoutEffect(() => {
-    if (sideWasHidden.current && !sideHidden && sideInner.current)
-      play(sideInner.current, [{ opacity: 0, transform: "translateX(-12px)" }, { opacity: 1, transform: "none" }], { duration: D.s, easing: EASE.enter });
+    const was = sideWasHidden.current;
     sideWasHidden.current = sideHidden;
+    const a = appEl.current;
+    if (was === sideHidden || !onLandscapeTab || !a) return;
+    const dx = (sideHidden ? 1 : -1) * (sideW - SIDE_RAIL_W);
+    const slide = (el: Element | null | undefined, by: number) =>
+      el && play(el, [{ transform: `translateX(${by}px)` }, { transform: "translateX(0)" }], { duration: D.m, easing: EASE.move, composite: "add" });
+    for (const el of bodyEl.current?.children ?? []) if (!el.classList.contains("sidebar")) slide(el, dx);
+    slide(a.querySelector(".topbar > .tabs"), dx / 2);
+    slide(a.querySelector(".statusbar"), dx);
   }, [sideHidden]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [closeDlg, setCloseDlg] = useState<{ session: SessionInfo; wt: WorktreeStateInfo | { error: string } } | null>(null);
@@ -587,6 +614,13 @@ function App() {
     if (focusFront) setFocusSlot(null);
     setSideCollapsed(true);
   };
+  /** The side bar folded to its rail, whatever it holds (the tree, a docked tool, the Assistant's tab). */
+  const foldSide = () => {
+    if (lsAssistant && !focusFront) closeAssistant();
+    hideTree();
+  };
+  /** The corner capsule's fold button and ⌘\: the side bar folded to its rail, or shown again on the area tree. */
+  const toggleSide = () => (sideHidden ? showView("sessions") : foldSide());
   // on the landscape the side bar shows the Team view's room list in place of the area tree (the Connected line)
   const [lsTeam, setLsTeam] = useState(false);
   /**
@@ -1295,8 +1329,7 @@ function App() {
     // the landscape's area tree to the rail and back (design M); the area switcher stands in for it meanwhile
     if (cmd && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key === "\\" && tab === "sessions") {
       handled();
-      if (treeShown) hideTree();
-      else showView("sessions");
+      toggleSide();
       return;
     }
     if (cmd && !e.ctrlKey && e.key.toLowerCase() === "p" && !modal) {
@@ -3837,12 +3870,12 @@ function App() {
 
   const brand = (
     <span className="brand">
-      <span className="mark">🪶</span>
       <span className="name">Mockingbird</span>
       {appVersion && <WhatsNew version={appVersion} updated={updatedTo} open={whatsNewOpen} onOpen={() => setWhatsNewOpen(true)} onClose={closeWhatsNew} />}
     </span>
   );
-  const shownTabs = (["sessions", "dashboard", "worktracker", "collaborate", "settings"] as const).filter((t) => shownTab(t) || tab === t);
+  // Settings is the toolbar's gear, not one of its views
+  const shownTabs = (["sessions", "dashboard", "worktracker", "collaborate"] as const).filter((t) => shownTab(t) || tab === t);
   const debriefWaits = debriefSessions.some((s) => s.status === "waiting");
   const asksSay = `${plural(asksWaiting, "request")} from models waiting on you`;
   const tabBadge = (t: Tab) =>
@@ -3860,10 +3893,76 @@ function App() {
     badgeSays: t === "worktracker" && debriefWaits ? "a debrief is waiting on you" : t === "collaborate" && asksWaiting > 0 ? asksSay : null,
   }));
 
+  const landscapeTab = onLandscapeTab;
+  const railViews = focusFront ? [...SIDE_VIEWS.filter((v) => FOCUS_VIEWS.has(v.id)), ASSISTANT_VIEW] : [...SIDE_VIEWS, ARTIFACTS_VIEW, ASSISTANT_VIEW];
+  // each icon's place in the row, or in the rail's column, comes from its index (styles.css)
+  const rail = landscapeTab && (
+    <nav className="activitybar" aria-label="Side bar views" style={{ ["--ab-n" as string]: railViews.length }} onClick={focusFront ? keysBackAfterClick : undefined}>
+      {railViews.map(({ id, label: viewLabel, keys, Icon }, i) => {
+        // on the landscape the views are tool windows, named as their windows are: lit while one is open on the
+        // selection (or docked). Artifacts and Chat open on the selection's area. In focus the rail is the tree and
+        // the tools that dock beside the workspace, on the session in front of it, in the tree's slot
+        const tool = id === "artifacts" ? "artifacts" : toolOfView(id);
+        const docks = focusFront && isFocusTool(tool) ? tool : null;
+        const label = tool ? TOOL_NAME[tool] : viewLabel;
+        const where = docks ? "docked beside the workspace in focus" : tool === "artifacts" || tool === "chat" ? "a window in the selected workspace's area" : "a window beside the selected workspace";
+        const on = docks ? sidePanel === docks : tool ? toolOpen(tool) : id === "assistant" ? assistantShown : id === "sessions" && treeShown && !lsTeam;
+        // what the selection's menu has off is off here too (a click says why)
+        const no = tool && !on ? (docks ? toolGate(tool, focusSession) : toolGate(tool, selectedAny, selArea)) : null;
+        const badge =
+          id === "sessions" ? counts.waiting : id === "scm" ? scmCount : id === "run" ? runStates.filter((s) => s.status === "running" || s.status === "starting").length : 0;
+        return (
+          <button
+            key={id}
+            className={`ab-btn ${on ? "on" : ""} ${no ? "off" : ""}`}
+            style={{ ["--i" as string]: i }}
+            data-view={id}
+            title={
+              tool
+                ? `${label}${keys ? ` (${keys})` : ""} — ${on ? (docks ? "close it" : "close its window") : no ?? where}`
+                : id === "assistant"
+                  ? `${label} (${keys}) — ${on ? "close it" : "ask about your sessions, or for a change to them"}`
+                  : `${label}${keys ? ` (${keys})` : ""}${on ? " — click to hide the side bar (⌘\\)" : ""}`
+            }
+            aria-label={label}
+            aria-pressed={on}
+            aria-disabled={no ? true : undefined}
+            onClick={() => {
+              if (docks) return no ? lsSay(no) : toggleFocusTool(docks);
+              if (id === "assistant") return toggleAssistant();
+              if (!tool) return on ? hideTree() : showView("sessions");
+              // every icon on the folded rail opens the side bar: a tool's window opens beside it (or stays open)
+              if (sideHidden) {
+                setSideCollapsed(false);
+                if (on) return;
+              }
+              toggleTool(tool);
+            }}
+          >
+            <Icon />
+            {id === "scm" && scmCountError ? (
+              <span className="ab-badge waiting" title={`Couldn't count uncommitted files: ${scmCountError}`}>!</span>
+            ) : badge > 0 && (
+              <span
+                className={`ab-badge ${id === "sessions" ? "waiting" : ""}`}
+                title={id === "sessions" ? `${badge} waiting on you` : id === "run" ? `${plural(badge, "service")} running` : plural(badge, "uncommitted file")}
+              >
+                {badge > 99 ? "99+" : badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   return (
-    <div className="app">
+    <div
+      ref={appEl}
+      className={`app ${landscapeTab ? `on-landscape ${sideHidden ? "side-rail" : "side-open"}` : ""}`}
+      style={{ ["--side-w" as string]: `${sideW}px` }}
+    >
       <LandscapeTopBar
-        brand={brand}
         tabs={topTabs}
         tab={tab}
         onTab={setTab}
@@ -3872,9 +3971,31 @@ function App() {
         keysOpen={keysOpen}
         onKeysOpen={setKeysOpen}
         onNew={newFromBar}
+        onHelp={() => setModal("help")}
+        lead={() => chromeEl.current}
       />
+      {/* the window's corner, a glass capsule that never folds: the traffic lights' row with the brand and, on the
+          landscape, the side bar's fold button at its end; the side bar's panel hangs under it */}
+      <div ref={chromeEl} className="side-chrome">
+        <div className="side-top">
+          <span className="side-lights" aria-hidden="true" />
+          {brand}
+        </div>
+        {landscapeTab && (
+          <button
+            type="button"
+            className="side-toggle"
+            aria-label={sideHidden ? "Show the side bar" : "Fold the side bar"}
+            aria-expanded={!sideHidden}
+            title={`${sideHidden ? "Show the side bar" : "Fold the side bar"} (⌘\\)`}
+            onClick={toggleSide}
+          >
+            <SideBarIcon />
+          </button>
+        )}
+      </div>
 
-      <div className="body">
+      <div ref={bodyEl} className="body">
         <ViewErrorBoundary resetKey={tab}>
         {tab === "dashboard" && (
           <DashboardBoard
@@ -3969,54 +4090,11 @@ function App() {
         )}
         {tab === "sessions" && (
         <>
-        <nav className="activitybar" aria-label="Side bar views" onClick={focusFront ? keysBackAfterClick : undefined}>
-          {(focusFront ? [...SIDE_VIEWS.filter((v) => FOCUS_VIEWS.has(v.id)), ASSISTANT_VIEW] : [...SIDE_VIEWS, ARTIFACTS_VIEW, ASSISTANT_VIEW]).map(({ id, label: viewLabel, keys, Icon }) => {
-            // on the landscape the views are tool windows, named as their windows are: lit while one is open on the
-            // selection (or docked). Artifacts and Chat open on the selection's area. In focus the rail is the tree and
-            // the tools that dock beside the workspace, on the session in front of it, in the tree's slot
-            const tool = id === "artifacts" ? "artifacts" : toolOfView(id);
-            const docks = focusFront && isFocusTool(tool) ? tool : null;
-            const label = tool ? TOOL_NAME[tool] : viewLabel;
-            const where = docks ? "docked beside the workspace in focus" : tool === "artifacts" || tool === "chat" ? "a window in the selected workspace's area" : "a window beside the selected workspace";
-            const on = docks ? sidePanel === docks : tool ? toolOpen(tool) : id === "assistant" ? assistantShown : id === "sessions" && treeShown && !lsTeam;
-            // what the selection's menu has off is off here too (a click says why)
-            const no = tool && !on ? (docks ? toolGate(tool, focusSession) : toolGate(tool, selectedAny, selArea)) : null;
-            const badge =
-              id === "sessions" ? counts.waiting : id === "scm" ? scmCount : id === "run" ? runStates.filter((s) => s.status === "running" || s.status === "starting").length : 0;
-            return (
-              <button
-                key={id}
-                className={`ab-btn ${on ? "on" : ""} ${no ? "off" : ""}`}
-                data-view={id}
-                title={
-                  tool
-                    ? `${label}${keys ? ` (${keys})` : ""} — ${on ? (docks ? "close it" : "close its window") : no ?? where}`
-                    : id === "assistant"
-                      ? `${label} (${keys}) — ${on ? "close it" : "ask about your sessions, or for a change to them"}`
-                      : `${label}${keys ? ` (${keys})` : ""}${on ? " — click to hide the side bar (⌘\\)" : ""}`
-                }
-                aria-label={label}
-                aria-pressed={on}
-                aria-disabled={no ? true : undefined}
-                onClick={() => (docks ? (no ? lsSay(no) : toggleFocusTool(docks)) : tool ? toggleTool(tool) : id === "assistant" ? toggleAssistant() : on ? hideTree() : showView("sessions"))}
-              >
-                <Icon />
-                {id === "scm" && scmCountError ? (
-                  <span className="ab-badge waiting" title={`Couldn't count uncommitted files: ${scmCountError}`}>!</span>
-                ) : badge > 0 && (
-                  <span
-                    className={`ab-badge ${id === "sessions" ? "waiting" : ""}`}
-                    title={id === "sessions" ? `${badge} waiting on you` : id === "run" ? `${plural(badge, "service")} running` : plural(badge, "uncommitted file")}
-                  >
-                    {badge > 99 ? "99+" : badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-        <div className={`sidebar ${sideHidden ? "collapsed" : ""}`} style={{ width: sideHidden ? 0 : sideW }}>
-          <div className="side-inner" ref={sideInner} style={{ width: sideW }}>
+        {/* the side bar's floating panel, under the corner capsule: the rail's icons in a row and the area tree; folded
+            (mb.side), a slim rail of the icons in a column */}
+        <aside className={`sidebar ${sideHidden ? "collapsed" : ""}`} aria-label="Side bar">
+          {rail}
+          <div className="side-inner" style={{ width: sideW }}>
           {focusPanel()}
           {assistantShown && <AssistantTab assistant={assistant} home={landscapeHome} onClose={closeAssistant} onEscape={keysOutOfAssistant} />}
           {/* kept while a tool or the Assistant is in its slot, so the tree and the room's chat keep what they had */}
@@ -4085,7 +4163,7 @@ function App() {
           </div>
           </div>
           <div className="side-grip" onPointerDown={startSideResize} />
-        </div>
+        </aside>
         <EditorDock
           editor={editor}
           onActivate={(key) => setEditor((e) => ({ ...e, active: key }))}
@@ -4174,7 +4252,7 @@ function App() {
               <button className="icon" title="Dismiss" onClick={() => setReadNotes((n) => noteDismissed(n, what))}>✕</button>
             </span>
           ))}
-          {/* a good update is said by the top bar's "Updated to" label; this note is for what went wrong */}
+          {/* a good update is said by the brand's "Updated to" label; this note is for what went wrong */}
           {updOutcome && (!updOutcome.ok || !!updOutcome.restoreErrors?.length) && (
             <span
               className="update-note bad"
@@ -4227,13 +4305,12 @@ function App() {
           )}
           {/* following a teammate: said here once, whichever room's (rooms' bars only offer Follow) */}
           <FollowingNow follow={follow} />
+          {/* the guide and ⌘K are in the shortcuts sheet (the toolbar's ?), with ⌘/ */}
           <span className="sb-info">
             {(() => {
               const theirs = workSessions.filter(isRemote).length;
               return <span>{workSessions.length - theirs} sessions{theirs ? ` (+${theirs} teammates')` : ""} · {landscapeLayout ? plural(landscapeLayout.areas.filter((a) => a.key !== LOOSE_GROUP).length, "area") : `${groupCount} groups`}</span>;
             })()}
-            <span>⌘K commands</span>
-            <span className="help-link" onClick={() => setModal("help")}>? help</span>
           </span>
         </span>
       </div>
@@ -4262,7 +4339,7 @@ function App() {
             ...(landscapeLayout?.areas ?? [])
               .filter((a) => pipelinesIn(landscapeLayout!, a.key, bookWires()).length)
               .map((a) => ({ label: `Pipeline · ${shortAreaName(a.key, areaTitle(a.key))} — its steps, models and handoffs, stage by stage`, run: () => openPipeline(a.key, null) })),
-            { label: treeShown ? "Hide the area tree" : "Show the area tree", kbd: "⌘\\", run: () => (treeShown ? hideTree() : showView("sessions")) },
+            { label: sideHidden ? "Show the side bar" : "Fold the side bar", kbd: "⌘\\", run: toggleSide },
             // the landscape: every ghost at once (Reopen all), while there are any
             ...ghostsActions(ghostRows(null, "the landscape"))
               .filter((a) => !a.disabled)

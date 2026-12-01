@@ -27,7 +27,7 @@ export const SHORTCUTS: readonly ShortcutSection[] = [
       { id: "fit", what: "Fit everything / 100%", keys: "⌘0 / ⌘1" },
       { id: "goTo", what: "Go to an area or workspace", keys: "⌘K" },
       { id: "nearest", what: "Nearest workspace that way", keys: "⌥ arrows" },
-      { id: "tree", what: "Show or hide the area tree", keys: "⌘\\" },
+      { id: "tree", what: "Fold or show the side bar", keys: "⌘\\" },
     ],
   },
   {

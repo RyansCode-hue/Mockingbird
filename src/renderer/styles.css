@@ -6,18 +6,18 @@
    primary buttons and the focus ring are neutral (--primary, --focus-ring).
    Text tokens keep 4.5:1 on every surface in both themes (test/contrast.test.ts). */
 :root {
-  --bg-app: #1a1917;
+  --bg-app: #141312;
   --bg-chrome: #1f1e1b;
   --bg-sidebar: #1d1c19;
-  --bg-pane: #201f1c;
+  --bg-pane: #1f1e1b;
   --bg-pane-header: #242320;
   --bg-pane-dead: #1d1c1a;
   --bg-pane-waiting: #2a2318;
-  --text-1: #e8e4dc;
+  --text-1: #ece8e0;
   --text-1-warm: #f0e6d4;
-  --text-2: #c9c3b8;
+  --text-2: #c4beb3;
   --text-3: #aca69f;
-  --text-4: #9c968c;
+  --text-4: #a19b91;
   --amber: #e0a34a;
   --amber-ink: #e0a34a;
   --amber-text: #c9a877;
@@ -71,18 +71,40 @@
   --scrollbar: rgba(255, 255, 255, .12);
   --ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  /* Floating glass: the canvas runs under the whole window; session cards sit on it solid, and only the chrome that
+     floats over it (side bar, toolbar capsules, status pill, zoom, minimap, area switcher) is glass. Glass never sits
+     behind terminal text. --glass is the tint with a faint top highlight; contrast.test.ts checks text on the tint
+     composited over the canvas and over a card. */
+  --canvas: #141312;
+  --card: #1f1e1b;
+  --card-line: rgba(255, 255, 255, .07);
+  --card-drop: rgba(0, 0, 0, .28);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, .03), 0 8px 22px var(--card-drop);
+  --ghost-line: rgba(255, 255, 255, .16);
+  --fill-2: rgba(255, 255, 255, .12);
+  --glass-tint: rgba(34, 32, 29, .58);
+  --glass-hi: rgba(255, 255, 255, .075);
+  --glass-lo: rgba(255, 255, 255, .02);
+  --glass: linear-gradient(180deg, var(--glass-hi), var(--glass-lo)), var(--glass-tint);
+  --glass-line: rgba(255, 255, 255, .12);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 18px 48px rgba(0, 0, 0, .45);
+  /* moderate: the canvas behind can hold many live terminals */
+  --glass-blur: blur(24px) saturate(170%);
+  /* with Reduce transparency: an opaque surface in the glass's place */
+  --glass-solid: #22201d;
+  --amber-glow: rgba(224, 163, 74, .18);
 }
 
 /* light mode — same warm system, flipped (Settings → Theme) */
 :root[data-theme="light"] {
-  --bg-app: #f1eee7;
+  --bg-app: #efece6;
   --bg-chrome: #e9e5db;
   --bg-sidebar: #ece8df;
   --bg-pane: #fbf9f5;
   --bg-pane-header: #efebe2;
   --bg-pane-dead: #ece9e1;
   --bg-pane-waiting: #f6ead2;
-  --text-1: #2b2820;
+  --text-1: #1c1b19;
   --text-1-warm: #3a2d15;
   --text-2: #423e35;
   --text-3: #555046;
@@ -135,6 +157,20 @@
   --bg-rail: #e7e2d8;
   --bg-assist: #e0eae7;
   --scrollbar: rgba(0, 0, 0, .18);
+  --canvas: #efece6;
+  --card: #ffffff;
+  --card-line: rgba(0, 0, 0, .08);
+  --card-drop: rgba(60, 50, 30, .1);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 20px var(--card-drop);
+  --ghost-line: rgba(0, 0, 0, .18);
+  --fill-2: rgba(0, 0, 0, .08);
+  --glass-tint: rgba(248, 246, 242, .45);
+  --glass-hi: rgba(255, 255, 255, .78);
+  --glass-lo: rgba(255, 255, 255, .5);
+  --glass-line: rgba(255, 255, 255, .85);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 0 0 .5px rgba(0, 0, 0, .08), 0 18px 44px rgba(50, 40, 20, .16);
+  --glass-solid: #f7f5f1;
+  --amber-glow: rgba(209, 143, 46, .22);
 }
 
 /* Motion tokens (motion.ts): "Fluid", critically damped with no bounce. Only transform and opacity animate.
@@ -164,12 +200,42 @@
 
 html, body, #root { height: 100%; }
 body {
-  background: var(--bg-app); color: var(--text-2);
+  background: var(--canvas); color: var(--text-2);
   font: 400 11px/1.5 var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased;
 }
 
-.app { display: flex; flex-direction: column; height: 100%; }
+/* The window: the canvas under everything, the chrome floating over it. --bar-h is the row along the top that the
+   corner capsule and the toolbar share (the capsule 48 px tall, 10 px down; the toolbar's capsules 40 px, 14 px down;
+   all centred on the traffic lights), and the content and the side bar's panel start 8 px under the capsule;
+   --side-w is the side bar's width shown, --rail-w its panel folded (main.tsx's SIDE_RAIL_W); --content-left where the
+   content (and the toolbar over it) starts: past the panel on the landscape, past the corner capsule elsewhere
+   (--lead-w, main.tsx measures it); --lead-right where the corner capsule ends. Clips rather than scrolls: the
+   landscape paints past its view under the side bar and the toolbar, and a terminal taking the keyboard must never
+   scroll the window */
+.app {
+  --bar-h: 66px; --rail-w: 56px; --content-left: calc(var(--lead-w, 92px) + 10px); --lead-right: var(--lead-w, 92px);
+  position: relative; display: flex; flex-direction: column; height: 100%; overflow: clip; background: var(--canvas);
+}
+.app.on-landscape { --lead-right: calc(var(--side-w) + 10px); }
+.app.side-open { --content-left: calc(var(--side-w) + 20px); }
+.app.side-rail { --content-left: calc(var(--rail-w) + 20px); }
 .body { display: flex; flex: 1; min-height: 0; }
+.app.on-landscape > .body { padding-left: var(--content-left); }
+/* off the landscape, the status pill floats in a strip of canvas of its own */
+.app:not(.on-landscape) > .body { padding-bottom: 56px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* ---- glass: only the chrome that floats over the canvas, never behind terminal text. The blur stays moderate (live
+   terminals can be under it) and nothing glass re-renders every frame ---- */
+.topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-tree, .ls-sw-bar {
+  background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-tree, .ls-sw-bar {
+    background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
 
 /* ---- shared controls ---- */
 button {
@@ -211,51 +277,122 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
 
 .vdiv { width: 1px; height: 18px; background: var(--line-med); flex-shrink: 0; }
 
-.tabs { display: flex; gap: 2px; margin-left: 6px; }
+.tabs { display: flex; gap: 2px; }
 .tab { padding: 5px 11px; border: none; border-radius: 5px; font: 500 11px var(--ui); color: var(--text-3); }
 .tab:hover { color: var(--text-1); background: var(--fill-subtle); }
 .tab.on { background: var(--fill-selected); color: var(--text-1); }
 .tab-badge { display: inline-block; margin-left: 6px; min-width: 15px; padding: 0 4px; border-radius: 8px; background: var(--amber); color: var(--on-amber); font: 600 9.5px/15px var(--mono); text-align: center; }
 
-/* ---- top bar ---- */
+/* ---- top bar: the toolbar's strip over the content, from --content-left to the window's right edge (TopBar.tsx).
+   The views' segmented control is centred on it whatever the right capsule's width, and TopBar's folding keeps the two
+   apart (the capsule's words go first, then what folds behind »). The strip drags the window; its controls don't ---- */
 .topbar {
-  height: 40px; display: flex; align-items: center; gap: 8px;
-  background: var(--bg-chrome); border-bottom: 1px solid var(--line-med);
-  padding: 0 12px 0 84px; -webkit-app-region: drag; flex-shrink: 0;
+  position: relative; z-index: 41; flex-shrink: 0; box-sizing: border-box; height: var(--bar-h);
+  margin: 0 10px 0 var(--content-left);
+  -webkit-app-region: drag;
 }
 .topbar button, .topbar input { -webkit-app-region: no-drag; }
-.brand { display: flex; align-items: center; gap: 7px; margin-right: 6px; }
-.brand .mark { font-size: 14px; line-height: 1; flex-shrink: 0; }
-.brand .name { font: 600 12.5px var(--ui); letter-spacing: .2px; color: var(--text-1); }
-.topbar .spacer { flex: 1; }
+/* the strip's bare left end, clear of the corner capsule where that reaches over it (the side bar folded) */
+.topbar > .spacer { position: absolute; left: max(0px, var(--lead-right) + 10px - var(--content-left)); top: 14px; width: 24px; height: 40px; }
+.topbar > .tabs {
+  position: absolute; left: 50%; top: 14px; transform: translateX(calc(-50% + var(--tabs-shift, 0px))); width: max-content;
+  align-items: center; padding: 4px; border-radius: 999px; white-space: nowrap;
+}
+.topbar > .tb-right { position: absolute; right: 0; top: 14px; width: max-content; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 999px; }
+/* the right capsule's words dropped (TopBar's SHORTENS): Needs you and + New keep their count and their + */
+.topbar.short-needs .ny-l, .topbar.short-new .tb-new-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.topbar.short-new .tb-new { padding: 0 12px; }
+.topbar .tabs .tab { height: 30px; padding: 0 16px; border-radius: 999px; font: 500 13px var(--ui); color: var(--text-2); }
+.topbar .tabs .tab:hover { color: var(--text-1); background: var(--fill-subtle); }
+.topbar .tabs .tab.on { color: var(--text-1); background: var(--fill-2); }
+.topbar .tb-icon { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 999px; font: 600 14px var(--ui); color: var(--text-2); }
+.topbar .tb-icon .ico { width: 16px; height: 16px; margin: 0; }
+.topbar .tb-icon:hover { color: var(--text-1); background: var(--fill-subtle); }
+.topbar .tb-keys[aria-expanded="true"], .topbar .tb-settings.on { color: var(--text-1); background: var(--fill-2); }
+/* + New: the neutral primary, never amber */
+.topbar .tb-new { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--ui); white-space: nowrap; flex-shrink: 0; }
+.topbar .tb-new-l { white-space: pre; }
+/* the brand: the name and the version (What's new) */
+.brand { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.brand .name { font: 600 12.5px var(--ui); color: var(--text-1); white-space: nowrap; }
 
 /* ---- sidebar ---- */
-/* the activity bar: one icon per side bar view, as in VS Code */
-.activitybar {
-  width: 44px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px;
-  background: var(--bg-chrome); border-right: 1px solid var(--line-med);
+/* The window's corner capsule (main.tsx): the traffic lights (main/index.ts puts them 27 px in and centred 34 px down,
+   the same in every state), the brand, and on the landscape the side bar's fold button at its end, as wide as the side
+   bar shown; it never folds or moves. It drags the window; nothing clickable sits under the lights */
+.side-chrome {
+  position: absolute; left: 10px; top: 10px; z-index: 42; box-sizing: border-box; display: flex; align-items: center;
+  height: 48px; padding: 0 16px 0 0; border-radius: 24px;
 }
-.ab-btn { position: relative; width: 44px; height: 40px; padding: 0; border: none; border-radius: 0; color: var(--text-4); display: grid; place-items: center; }
-.ab-btn .ico { width: 20px; height: 20px; }
-.ab-btn:hover { color: var(--text-1); background: none; }
-.ab-btn.on { color: var(--text-1); box-shadow: inset 2px 0 0 var(--teal); }
+.app.on-landscape .side-chrome { width: var(--side-w); padding-right: 9px; }
+.side-top { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; -webkit-app-region: drag; }
+.side-top button { -webkit-app-region: no-drag; }
+.side-lights { flex-shrink: 0; width: 86px; height: 100%; }
+/* the fold button, folding the panel under the capsule to its rail and back */
+.side-toggle {
+  display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px;
+  background: var(--fill); color: var(--text-2); -webkit-app-region: no-drag;
+}
+.side-toggle .ico { width: 16px; height: 16px; margin: 0; }
+.side-toggle:hover { color: var(--text-1); background: var(--fill-2); }
+/* the rail's icons, one per side bar view: placed by transform from their index (--i of --ab-n, main.tsx), in a row at
+   the panel's top while the side bar shows (narrowed to fit its width) and in a column on the rail */
+.activitybar { position: absolute; left: 0; top: 0; width: 0; height: 0; --ab-slot: min(36px, (var(--side-w) - 28px) / var(--ab-n)); }
+.ab-btn {
+  position: absolute; left: 0; top: 0; box-sizing: border-box; width: min(32px, var(--ab-slot) - 4px); height: 32px; padding: 0;
+  border: none; border-radius: 10px; color: var(--text-3); display: grid; place-items: center;
+  transform: translate(calc(14px + var(--i) * var(--ab-slot)), 12px);
+}
+.ab-btn .ico { width: 17px; height: 17px; margin: 0; }
+.ab-btn:hover { color: var(--text-1); background: var(--fill-subtle); }
+.ab-btn.on { color: var(--text-1); background: var(--fill-2); }
 /* a tool the selection's menu has off: still clickable, to say why */
 .ab-btn.off { opacity: 0.4; }
 .ab-badge {
-  position: absolute; right: 5px; bottom: 5px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
+  position: absolute; right: -3px; top: -3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
   background: var(--teal); color: var(--on-teal); font: 600 9.5px/15px var(--ui); font-variant-numeric: tabular-nums; text-align: center;
 }
 .ab-badge.waiting { background: var(--amber); color: var(--on-amber); }
 /* unread team messages that mention you: the same count, ringed */
 .ab-badge.mention { box-shadow: 0 0 0 1.5px var(--bg-chrome), 0 0 0 3px var(--text-1); }
+/* The side bar's panel floats under the corner capsule, down to the window's foot, out of the content's flow (.body's
+   padding is its room). Its edge is an outline drawn inside it. Folded (.collapsed, the app's .side-rail) it's a slim
+   rail of the icons in a column: the panel keeps its width and is clipped to the rail (what's clipped takes no click),
+   so folding lays nothing out again. It moves on transitions of --dur-3: the clip, and the icons by transform, a little
+   apart (18 ms each, the far end of the row first on the way back), while its tree fades; main.tsx slides the content
+   beside it. Shown, the clip stands off past its shadow */
 .sidebar {
-  position: relative; background: var(--bg-sidebar); border-right: 1px solid var(--line-med);
-  display: flex; flex-shrink: 0; overflow: hidden;
+  position: absolute; left: 10px; top: var(--bar-h); bottom: 10px; z-index: 40; box-sizing: border-box; width: var(--side-w); overflow: hidden;
+  border: 0; border-radius: 22px; outline: 1px solid var(--glass-line); outline-offset: -1px;
+  clip-path: inset(-60px round 22px);
+  transition: clip-path var(--dur-3) var(--ease-move);
 }
-.sidebar.collapsed { border-right: none; }
-/* the side bar's width snaps, so the landscape re-fits once; its contents slide in (main.tsx) */
-.side-inner { display: flex; flex-direction: column; flex-shrink: 0; min-height: 0; }
-.side-grip { position: absolute; right: 0; top: 0; bottom: 0; width: 5px; cursor: col-resize; z-index: 5; }
+.sidebar.collapsed { clip-path: inset(0 calc(var(--side-w) - var(--rail-w)) 0 0 round 22px); }
+/* the rail's own edge and shadow, which the clipped panel doesn't draw there: in as the fold ends, out as showing starts */
+.app.on-landscape::before {
+  content: ""; position: absolute; left: 10px; top: var(--bar-h); bottom: 10px; z-index: 41; box-sizing: border-box; width: var(--rail-w);
+  border-radius: 22px; outline: 1px solid var(--glass-line); outline-offset: -1px; box-shadow: var(--glass-shadow);
+  pointer-events: none; opacity: 0; transition: opacity var(--dur-1) linear;
+}
+.app.side-rail::before { opacity: 1; transition: opacity var(--dur-2) linear var(--dur-1); }
+.sidebar .ab-btn {
+  transition-property: color, background-color, transform; transition-duration: .12s, .12s, var(--dur-3);
+  transition-timing-function: ease, ease, var(--ease-move); transition-delay: 0s, 0s, calc((var(--ab-n) - 1 - var(--i)) * 18ms);
+}
+.sidebar.collapsed .ab-btn { width: 32px; transform: translate(12px, calc(12px + var(--i) * 40px)); transition-delay: 0s, 0s, calc(var(--i) * 18ms); }
+/* the tree (or what's in its slot) under the icons, as wide as the side bar shown; folded, it fades and then goes */
+.side-inner {
+  position: absolute; left: 0; top: 56px; bottom: 0; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
+  transition: opacity var(--dur-2) linear, display var(--dur-2) allow-discrete;
+}
+@starting-style { .side-inner { opacity: 0; } }
+.sidebar.collapsed .side-inner { display: none; opacity: 0; }
+.sidebar.collapsed .side-grip { display: none; }
+/* under reduce only the fade plays; resizing it moves nothing late */
+:root[data-motion="reduce"] :is(.sidebar, .sidebar .ab-btn), body.fp-resizing :is(.sidebar, .sidebar .ab-btn) {
+  transition-property: color, background-color; transition-delay: 0s;
+}
+.side-grip { position: absolute; right: 0; top: 56px; bottom: 24px; width: 6px; cursor: col-resize; z-index: 5; }
 .side-grip:hover { background: var(--line-strong); }
 .side-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; flex-shrink: 0; white-space: nowrap; }
 .side-title { font: 500 9px var(--ui); letter-spacing: .9px; text-transform: uppercase; color: var(--text-4); }
@@ -264,6 +401,8 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
 /* the area tree's view, kept (not drawn) while a tool docks in its slot in focus (FocusPanel.tsx) */
 .side-view { display: contents; }
 .side-view.off { display: none; }
+/* the tree's own head says nothing the rail doesn't; the Team rooms' keeps its way back */
+.side-view > .side-head:not(:has(.side-back)) { display: none; }
 .side-tool { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .side-tool .side-head { padding-right: 6px; }
 .side-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 4px; background: var(--fill-subtle); font: 400 10.5px var(--ui); color: var(--text-3); }
@@ -324,7 +463,11 @@ button.chip.changes:hover { color: var(--text-1); background: var(--fill-selecte
 .chip.changes .del { color: var(--red); }
 
 /* ---- the main column ---- */
-.main { flex: 1; min-width: 0; overflow: hidden; background: var(--bg-app); display: flex; flex-direction: column; }
+/* the content's column: no ground of its own (the canvas), and no clip, so the landscape can paint under the chrome.
+   Its view ends above a strip of canvas along the window's bottom, where the status pill floats: fitting leaves the
+   strip clear, and focus (and the panel) never put a terminal's last lines under glass */
+.main { flex: 1; min-width: 0; overflow: visible; display: flex; flex-direction: column; }
+.app.on-landscape .main { padding-bottom: 56px; }
 .pane {
   position: relative; background: var(--bg-pane); display: flex; flex-direction: column;
   min-width: 0; min-height: 0;
@@ -455,12 +598,16 @@ button.chip.changes:hover { color: var(--text-1); background: var(--fill-selecte
 
 .hint-inline { color: var(--text-3); font-weight: 400; }
 
-/* ---- status bar ---- */
+/* ---- status bar: a glass pill floating at the canvas's bottom left, beside the side bar, as wide as what it says. On
+   the landscape it ends short of the zoom (anchored to it, wherever docked windows put it). What doesn't fit on its
+   line goes whole onto a line above, so nothing in it is ever cut off or out of reach ---- */
 .statusbar {
-  height: 28px; background: var(--bg-chrome); border-top: 1px solid var(--line-med);
-  display: flex; align-items: center; gap: 14px; padding: 0 14px;
-  font: 400 10px var(--mono); color: var(--text-3); flex-shrink: 0;
+  position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 40; box-sizing: border-box; width: fit-content;
+  min-height: 34px; display: flex; flex-wrap: wrap-reverse; align-items: center; align-content: center; column-gap: 14px; row-gap: 2px;
+  padding: 4px 14px; border-radius: 17px; position-visibility: always;
+  font: 400 12px var(--ui); font-variant-numeric: tabular-nums; color: var(--text-2);
 }
+.app.on-landscape .statusbar { left: calc(var(--content-left) + 8px); right: calc(anchor(--ls-hud left, 2px) + 12px); }
 .statusbar .count { display: inline-flex; align-items: center; gap: 5px; }
 .statusbar .count.waiting { color: var(--amber-ink); }
 .statusbar .count.clickable { cursor: pointer; }
@@ -470,7 +617,7 @@ button.chip.changes:hover { color: var(--text-1); background: var(--fill-selecte
 /* opens UPWARD above the status bar — must out-rank .who-pop's top anchor */
 .who-pop.stat-pop { top: auto; bottom: calc(100% + 10px); left: 0; min-width: 250px; }
 .stat-pop .who-row { font-family: var(--mono); font-size: 10.5px; }
-.statusbar .right { margin-left: auto; display: inline-flex; gap: 14px; color: var(--text-4); }
+.statusbar .right { display: inline-flex; gap: 14px; color: var(--text-3); }
 
 /* ---- command palette (1c) ---- */
 .scrim {
@@ -941,7 +1088,7 @@ input[type=checkbox] { accent-color: var(--teal); }
 
 /* ---- explorer, source control and the editor column (Sessions tab) ---- */
 button.outline.on { border-color: var(--line-btn-hover); color: var(--text-1); background: var(--fill-selected); }
-.fp-slide { position: relative; flex-shrink: 0; overflow: hidden; display: flex; }
+.fp-slide { position: relative; z-index: 39; flex-shrink: 0; overflow: hidden; display: flex; }
 .fp-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; }
 .fp-handle:hover { background: var(--line-strong); }
 body.fp-resizing { cursor: col-resize; user-select: none; }
@@ -1144,11 +1291,11 @@ body.fp-resizing { cursor: col-resize; user-select: none; }
 /* ---- plan usage: status-bar meter + popover ---- */
 .usage-wrap { position: relative; display: inline-flex; }
 .statusbar .usage {
-  display: inline-flex; gap: 12px; padding: 2px 8px; margin-left: 2px; border-left: 1px solid var(--line-med);
-  cursor: pointer; border-radius: 4px;
+  display: inline-flex; gap: 12px; padding: 2px 8px; margin-left: -2px; border-left: 1px solid var(--line-med);
+  cursor: pointer; border-radius: 0 999px 999px 0;
 }
 .statusbar .usage:hover { color: var(--text-1); background: var(--fill-subtle); }
-.statusbar .usage .dim { color: var(--text-4); }
+.statusbar .usage .dim { color: var(--text-3); }
 .statusbar .usage .hot { color: var(--red); }
 .usage-agent { display: inline-flex; gap: 6px; }
 .usage-pop {
@@ -1897,7 +2044,7 @@ button.ns-ghost:hover { background: none; color: var(--text-1); }
 }
 .stall-banner .reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stall-banner button { padding: 2px 9px; font-size: 11px; flex-shrink: 0; }
-.sb-update { border: none; background: rgba(79, 179, 165, .14); color: var(--teal-text); font: 500 10.5px var(--ui); padding: 2px 8px; border-radius: 4px; margin-right: 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; flex-shrink: 1; }
+.sb-update { border: none; background: rgba(79, 179, 165, .14); color: var(--teal-text); font: 500 11.5px var(--ui); height: 22px; padding: 0 10px; border-radius: 999px; margin-left: -8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; flex-shrink: 1; }
 /* agent messaging: the message log */
 .msg-log { width: 680px; }
 .msg-list { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow-y: auto; margin-top: 8px; }
@@ -1961,9 +2108,10 @@ button.ns-ghost:hover { background: none; color: var(--text-1); }
    never), then the plan usage meter. The update link and the hooks warning never do; what still doesn't fit is
    clipped at the bar's end. The right-hand part is no box of its own, so all of them give way in one row */
 .statusbar > .right { display: contents; }
-.statusbar > .right > :first-child { margin-left: auto; }
+.statusbar > .right > :first-child { margin-left: 0; }
 .statusbar > .right > * { flex-shrink: 0; }
-.statusbar > .right > .sb-info { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the summary takes what's left on its line, never a line of its own */
+.statusbar > .right > .sb-info { flex: 1 1 0; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .statusbar > .right > .sb-info > * + * { margin-left: 14px; }
 /* a grid so its words alone can shrink: the column between the icon and Stop goes down to nothing */
 .statusbar > .right > .team-follow { flex-shrink: 100; display: inline-grid; grid-auto-flow: column; grid-template-columns: auto minmax(0, max-content) auto; }
@@ -2642,19 +2790,19 @@ button.lbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset
 
 /* ---- the area tree's line for the team rooms (the Connected line) ---- */
 button.connected-line {
-  display: flex; align-items: center; gap: 7px; width: 100%; margin: 14px 0 4px; padding: 7px 9px;
-  border: 1px solid var(--line-med); border-radius: 6px; background: var(--fill-subtle);
-  font: 500 11px var(--ui); color: var(--text-2); text-align: left;
+  display: flex; align-items: center; gap: 10px; width: 100%; margin: 8px 0 0; padding: 10px 12px;
+  border: 0; border-radius: 14px; background: var(--fill-subtle);
+  font: 500 12.5px var(--ui); color: var(--text-1); text-align: left;
 }
-button.connected-line:hover { color: var(--text-1); border-color: var(--line-btn-hover); background: var(--fill-selected); }
+button.connected-line:hover { color: var(--text-1); background: var(--fill-selected); }
 .connected-line .ico { margin: 0; vertical-align: 0; color: var(--teal-text); flex-shrink: 0; }
 .connected-line .cl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .connected-line .cl-title, .connected-line .cl-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.connected-line .cl-sub { display: flex; align-items: center; gap: 5px; font: 400 10px var(--ui); color: var(--text-3); }
+.connected-line .cl-sub { display: flex; align-items: center; gap: 5px; font: 400 11.5px var(--ui); color: var(--text-3); }
 .connected-line .cl-sub::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--idle); flex-shrink: 0; }
-.connected-line .cl-problem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 10px var(--ui); color: var(--amber-text); }
+.connected-line .cl-problem { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--ui); color: var(--red); }
 .connected-line .cl-sub.on::before { background: var(--teal); }
-.connected-line .cl-go { color: var(--text-4); font-size: 14px; line-height: 1; flex-shrink: 0; }
+.connected-line .cl-go { color: var(--text-3); font-size: 16px; line-height: 1; flex-shrink: 0; }
 
 /* ---- the Team view: rooms, each with its sessions ---- */
 button.rc-back {
@@ -2711,7 +2859,7 @@ button.gb-btn:hover .ico { color: var(--text-1); }
 /* ---- What's new: the version label and its popover (WhatsNew.tsx) ---- */
 .ver-wrap { position: relative; display: inline-flex; }
 .brand .ver {
-  font: 400 9.5px var(--mono); color: var(--text-3); padding: 2px 5px; border-radius: 4px; border: 1px solid transparent;
+  font: 400 11px var(--ui); color: var(--text-3); padding: 2px 4px; border-radius: 6px; border: 1px solid transparent;
 }
 .brand .ver:hover, .brand .ver[aria-expanded="true"] { color: var(--text-1); background: var(--fill-subtle); }
 /* after an update, until its notes are dismissed */
@@ -2872,10 +3020,25 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 :root { --ls-dot: rgba(255, 255, 255, .075); }
 :root[data-theme="light"] { --ls-dot: rgba(0, 0, 0, .09); }
 .ls-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The canvas runs under the whole window: the world paints past the view's top and left edges, under the toolbar's
+   strip and the floating side bar, and down into the status pill's strip (.main), and its dots (::before, placed by
+   the camera through --ls-dots*) run there too. The right edge still clips, where the docked windows are, and the panel
+   (⌘J) paints over what reaches into it. Never a scroll container: overflow stays visible (clip-path only paints), and
+   .app clips */
 .ls-viewport {
-  position: relative; flex: 1; min-height: 0; overflow: clip; outline: none; touch-action: none;
-  background-color: var(--bg-app); background-image: radial-gradient(circle, var(--ls-dot) 1px, transparent 1.25px);
+  position: relative; flex: 1; min-height: 0; overflow: visible; outline: none; touch-action: none;
+  clip-path: inset(-100vh 0 -56px -100vw);
 }
+.ls-viewport::before {
+  content: ""; position: absolute; z-index: -1; left: -2400px; top: -400px; right: 0; bottom: -56px; pointer-events: none;
+  background-image: radial-gradient(circle, var(--ls-dot) 1px, transparent 1.25px);
+  background-size: var(--ls-dots, 22px) var(--ls-dots, 22px);
+  background-position: calc(var(--ls-dots-x, 0px) + 2400px) calc(var(--ls-dots-y, 0px) + 400px);
+}
+/* focus fills the view alone */
+.ls-viewport:has(> .ls-focus) { clip-path: none; overflow: clip; }
+/* what the landscape paints past its view's top goes under these */
+.ls-banners { position: relative; z-index: 1; }
 .ls-viewport.grab-ready, .ls-viewport.grab-ready * { cursor: grab !important; }
 .ls-viewport.grab-on, .ls-viewport.grab-on * { cursor: grabbing !important; user-select: none; }
 .ls-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
@@ -2900,9 +3063,11 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 .a9 { --acc: var(--ls-a9); --acc-text: var(--area-slate); }
 .ls-area {
   --acc-line: color-mix(in srgb, var(--acc) 35%, transparent);
-  position: absolute; box-sizing: border-box; pointer-events: none; border-radius: calc(10px * var(--ls-hs, 1));
-  border: calc(1px * var(--ls-inv, 1)) dashed var(--acc-line);
+  --acc-tint: color-mix(in srgb, var(--acc) 5%, transparent);
+  position: absolute; box-sizing: border-box; pointer-events: none; border-radius: calc(24px * var(--ls-hs, 1));
+  border: calc(1px * var(--ls-inv, 1)) dashed var(--acc-line); background: var(--acc-tint);
 }
+:root[data-theme="light"] .ls-area { --acc-tint: color-mix(in srgb, var(--acc) 9%, transparent); }
 .ls-area.drop-on { border-style: solid; border-color: var(--acc); background: color-mix(in srgb, var(--acc) 7%, transparent); }
 .ls-area.dragging, .ls-node.dragging { z-index: 6; }
 .ls-node.dragging { box-shadow: 0 0 0 1.5px var(--pane-focus), 0 18px 40px rgba(0, 0, 0, .38); }
@@ -2914,23 +3079,26 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 }
 /* the header bar (GroupBar.tsx's AreaHeader): B's, with O's room buttons */
 .ls-ah {
-  display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 100%; min-width: 0; padding: 0 6px 0 12px;
-  background: color-mix(in srgb, var(--acc) 3%, var(--bg-chrome)); border: 1px solid var(--acc-line); border-radius: 10px 10px 0 0;
+  display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 100%; min-width: 0; padding: 0 8px 0 18px;
+  background: color-mix(in srgb, var(--acc) 6%, var(--card)); border: 1px solid var(--acc-line); border-radius: 24px 24px 0 0;
   font: 400 12px var(--ui); color: var(--text-2); white-space: nowrap; user-select: none; cursor: grab;
 }
 .ls-area.locked .ls-ah, .ls-area.dragging .ls-ah { cursor: default; }
 /* the name keeps its room longest: the usage, the summary and the repos give theirs first */
-.ls-ah-name { flex-shrink: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; font: 500 13px var(--ui); color: var(--text-1); }
+.ls-ah-name { flex-shrink: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; font: 600 13px var(--ui); color: var(--acc-text); }
 .ls-ah-lock { display: inline-flex; color: var(--text-3); }
 .ls-ah-lock svg { width: 12px; height: 12px; }
 .ls-ah-repo {
   flex-shrink: 8; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; border-radius: 4px;
   background: var(--fill-subtle); font: 400 10.5px var(--mono); color: var(--text-2);
 }
-.ls-ah-stage {
-  flex-shrink: 0; padding: 2px 8px; border: none; border-radius: 9px; background: var(--amber); cursor: pointer;
-  font: 500 11.5px var(--ui); color: var(--bg-app);
+.ls-ah-stage, .ls-area-title .chip-stage {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: none; border-radius: 999px;
+  background: var(--fill-subtle); font: 400 11.5px var(--ui); color: var(--text-2);
 }
+.ls-ah-stage { cursor: pointer; }
+.ls-ah-stage:hover { color: var(--text-1); background: var(--fill-selected); }
+.ls-ah-stage::before, .ls-area-title .chip-stage::before { content: ""; flex-shrink: 0; width: 6px; height: 6px; border-radius: 3px; background: var(--acc); }
 .ls-ah-summary { flex-shrink: 12; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: var(--text-3); }
 .ls-ah-btn {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 1px solid var(--line-strong2);
@@ -2973,8 +3141,11 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 }
 /* zoomed out to cards (C): a solid patch, its name over it */
 .ls-viewport.ls-band-cards .ls-area {
-  border: calc(1px * var(--ls-inv, 1)) solid transparent; border-radius: calc(22px * var(--ls-inv, 1));
-  background: color-mix(in srgb, var(--acc) 7.5%, transparent);
+  border: calc(1px * var(--ls-inv, 1)) solid color-mix(in srgb, var(--acc) 16%, transparent); border-radius: calc(24px * var(--ls-inv, 1));
+  background: color-mix(in srgb, var(--acc) 6.5%, transparent);
+}
+:root[data-theme="light"] .ls-viewport.ls-band-cards .ls-area {
+  border-color: color-mix(in srgb, var(--acc) 30%, transparent); background: color-mix(in srgb, var(--acc) 13%, transparent);
 }
 .ls-viewport.ls-band-cards .ls-area.drop-on { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
 .ls-viewport.ls-band-cards .ls-area-empty { display: none; }
@@ -2992,17 +3163,16 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
   transform: scale(var(--ls-inv, 1)); transform-origin: 0 100%;
   font: 400 11.5px var(--ui);
 }
-.ls-area-title .n { flex-shrink: 1; min-width: 60px; overflow: hidden; text-overflow: ellipsis; font: 500 18px var(--ui); color: var(--acc-text); }
+.ls-area-title .n { flex-shrink: 1; min-width: 60px; overflow: hidden; text-overflow: ellipsis; font: 600 17px var(--ui); color: var(--acc-text); }
 .ls-area-title svg { width: 13px; height: 13px; color: var(--text-3); flex-shrink: 0; }
-.ls-area-title .chip-stage { flex-shrink: 0; padding: 2px 8px; border-radius: 9px; background: var(--amber); font: 500 11.5px var(--ui); color: var(--bg-app); }
-.ls-area-title .s { flex-shrink: 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--acc-text) 70%, var(--text-3)); }
+.ls-area-title .s { flex-shrink: 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-3); }
 /* over the line's right end while hovered, so the name never gives up room to a toolbar that isn't showing */
 .ls-area-title .ls-area-tools { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 /* collapsed (E): a pill that keeps its counts; a click opens it again */
 .ls-area-pill {
   position: absolute; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 34px; max-width: calc(var(--aw) * 1px / var(--ls-hs, 1));
-  padding: 0 14px; border: 1px solid color-mix(in srgb, var(--acc) 35%, transparent); border-radius: 18px;
-  background: color-mix(in srgb, var(--acc) 10%, var(--bg-app)); font: 400 13px var(--ui); color: var(--acc-text); white-space: nowrap; cursor: pointer;
+  padding: 0 14px; border: 1px solid color-mix(in srgb, var(--acc) 30%, transparent); border-radius: 18px;
+  background: color-mix(in srgb, var(--acc) 10%, var(--card)); box-shadow: var(--card-shadow); font: 400 13px var(--ui); color: var(--acc-text); white-space: nowrap; cursor: pointer;
   transform: scale(var(--ls-hs, 1)); transform-origin: 0 0;
 }
 .ls-area-pill:hover { border-color: var(--acc); }
@@ -3080,12 +3250,12 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 .ls-clock { position: absolute; width: 1px; height: 1px; left: 0; top: 0; opacity: 0; pointer-events: none; }
 /* the area switcher (M, C): with the area tree hidden, the areas over the landscape's corner */
 .ls-switcher { position: absolute; left: 16px; top: 14px; z-index: 6; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); }
-.ls-sw-tree, .ls-sw-bar { background: var(--bg-chrome); border-radius: 8px; box-shadow: 0 0 0 1px var(--line-strong2); }
-.ls-sw-tree { flex-shrink: 0; height: 32px; padding: 0 10px; border: none; font: 400 12px var(--ui); color: var(--text-2); cursor: pointer; }
+.ls-sw-tree, .ls-sw-bar { border-radius: 999px; }
+.ls-sw-tree { flex-shrink: 0; height: 36px; padding: 0 14px; font: 500 12.5px var(--ui); color: var(--text-2); cursor: pointer; }
 .ls-sw-tree:hover { color: var(--text-1); }
-.ls-sw-bar { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 3px; overflow: hidden; }
+.ls-sw-bar { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 3px; overflow: hidden; }
 .ls-sw {
-  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 220px; padding: 4px 10px; border: none; border-radius: 6px;
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 220px; height: 28px; padding: 0 12px; border: none; border-radius: 999px;
   background: none; font: 400 12px var(--ui); color: var(--text-2); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ls-sw:hover { color: var(--text-1); background: var(--fill-subtle); }
@@ -3093,11 +3263,9 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 .ls-sw.loose.on { color: var(--text-1); background: var(--fill-selected); }
 .ls-sw .w { padding: 0 5px; border-radius: 8px; background: var(--amber); font-size: 10.5px; color: var(--bg-app); }
 /* the minimap (bottom right): areas as blocks in their accents, a workspace in no area as a neutral one, the view as a rectangle */
-.ls-minimap {
-  position: absolute; right: 12px; bottom: 12px; z-index: 5; border-radius: 8px; cursor: crosshair; touch-action: none;
-  background: var(--bg-chrome); box-shadow: 0 0 0 1px var(--line-strong2), 0 4px 14px rgba(0, 0, 0, .22);
-}
-.ls-minimap .area, .ls-minimap .loose { fill: color-mix(in srgb, var(--acc) 5%, transparent); stroke: color-mix(in srgb, var(--acc) 70%, transparent); stroke-width: 1; stroke-dasharray: 3 2; }
+.ls-minimap { position: absolute; right: 12px; bottom: -44px; z-index: 5; box-sizing: border-box; border-radius: 18px; cursor: crosshair; touch-action: none; }
+.main:has(> .bp) :is(.ls-minimap, .ls-hud) { bottom: 12px; }
+.ls-minimap .area, .ls-minimap .loose { fill: color-mix(in srgb, var(--acc) 14%, transparent); stroke: color-mix(in srgb, var(--acc) 45%, transparent); stroke-width: 1; }
 .ls-minimap .loose { --acc: var(--text-3); }
 .ls-minimap .view { fill: color-mix(in srgb, var(--text-1) 6%, transparent); stroke: var(--text-2); stroke-width: 1; }
 /* an area's colour dot as a button (AreaColour.tsx's AccentDot): a 16 px target laid out as the 8 px square it draws */
@@ -3168,20 +3336,22 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 
 /* the area tree (designs L and M): the Sessions view */
 .area-tree { flex: 1; display: flex; flex-direction: column; min-height: 0; font: 400 12.5px var(--ui); }
-.lt-find { display: flex; align-items: center; gap: 6px; padding: 12px 10px 8px; flex-shrink: 0; }
-.lt-find .filter { flex: 1; min-width: 0; height: 28px; margin: 0; box-sizing: border-box; padding: 0 9px; border-radius: 6px; font-size: 12px; }
+.lt-find { display: flex; align-items: center; gap: 6px; padding: 0 14px 12px; flex-shrink: 0; }
+.lt-find .filter { flex: 1; min-width: 0; height: 32px; margin: 0; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 10px; background: var(--fill-subtle); font-size: 13px; }
+.lt-find .filter::placeholder { color: var(--text-3); }
+.lt-find .filter:focus { box-shadow: inset 0 0 0 1px var(--line-btn-hover); }
 .lt-hide {
-  flex-shrink: 0; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line-med); border-radius: 6px; background: none;
-  font: 400 13px var(--ui); color: var(--text-3); cursor: pointer;
+  flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: none;
+  font: 400 14px var(--ui); color: var(--text-3); cursor: pointer;
 }
-.lt-hide:hover { color: var(--text-1); border-color: var(--line-btn-hover); }
+.lt-hide:hover { color: var(--text-1); background: var(--fill-subtle); }
 .sidebar .scroll.lt-list { padding: 0 8px 8px; gap: 1px; }
-.lt-h { padding: 6px; font: 400 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--text-4); }
-.lt-area + .lt-area { margin-top: 6px; }
-.lt-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; color: var(--text-2); cursor: pointer; outline: none; min-width: 0; }
+.lt-h { padding: 4px 10px 6px; font: 600 11.5px var(--ui); color: var(--text-3); }
+.lt-area + .lt-area { margin-top: 1px; }
+.lt-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; min-height: 30px; padding: 0 10px 0 8px; border-radius: 9px; color: var(--text-2); cursor: pointer; outline: none; min-width: 0; }
 .lt-row:hover { background: var(--fill-subtle); }
 .lt-row:focus-visible { box-shadow: inset 0 0 0 1px var(--line-btn-hover); }
-.lt-head { padding: 6px; font-weight: 500; color: var(--text-1); }
+.lt-head { font-weight: 500; color: var(--text-1); }
 .lt-head.loose { font-weight: 400; color: var(--text-3); }
 .lt-chev {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 14px; padding: 0;
@@ -3189,31 +3359,33 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 }
 .lt-chev svg { width: 9px; height: 9px; }
 .lt-chev.sm { width: 10px; }
-.lt-sq { flex-shrink: 0; width: 8px; height: 8px; border-radius: 2px; background: var(--acc); }
+.lt-sq { flex-shrink: 0; width: 9px; height: 9px; border-radius: 3px; background: var(--acc); }
 .lt-sq.none { box-sizing: border-box; background: none; border: 1px solid var(--text-4); }
 .lt-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-av {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 8px;
   background: color-mix(in srgb, var(--teal) 18%, var(--bg-chrome)); font: 500 9px var(--ui); color: var(--teal-text);
 }
-.lt-badge { flex-shrink: 0; padding: 0 5px; border-radius: 8px; background: var(--amber); font: 500 10.5px var(--ui); color: var(--bg-app); }
-.lt-n { flex-shrink: 0; font-size: 11px; font-weight: 400; color: var(--text-4); }
-.lt-ws { flex-direction: column; align-items: stretch; gap: 2px; }
+.lt-badge { flex-shrink: 0; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--amber); font: 600 11px/18px var(--ui); text-align: center; color: var(--on-amber); }
+.lt-n { flex-shrink: 0; font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+.lt-ws { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; padding-top: 5px; padding-bottom: 5px; }
 .lt-ws.d1 { padding-left: 29px; }
 .lt-ws.d2 { padding-left: 45px; }
+.lt-ws.waiting .lt-t { color: var(--text-1); }
 .lt-ws.on { background: var(--fill-selected); color: var(--text-1); }
 .lt-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .lt-stack .lt-line { margin-left: -17px; }
-.lt-tag { flex-shrink: 0; font-size: 10px; color: var(--text-4); }
+.lt-tag { flex-shrink: 0; font-size: 11px; color: var(--text-3); }
 .lt-tag.bad { color: var(--red); }
 .lt-none { padding: 8px 6px; font-size: 11.5px; color: var(--text-4); }
-.lt-connected { flex-shrink: 0; padding: 6px 8px 10px; }
+.lt-connected { flex-shrink: 0; padding: 0 12px 12px; }
 /* the Closed sessions list: under the area tree, its rows scrolling on their own so the tree keeps its room */
 .lt-closed { flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; max-height: 38%; padding: 4px 8px 6px; border-top: 1px solid var(--line-soft); }
+.lt-closed-head { min-height: 30px; }
 .lt-closed-head { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
 .lt-closed-toggle {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 6px; border: none; background: none;
-  font: 400 11px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--text-4); cursor: pointer; text-align: left;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 2px 8px; border: none; background: none;
+  font: 500 13px var(--ui); color: var(--text-3); cursor: pointer; text-align: left;
 }
 .lt-closed-toggle svg { flex-shrink: 0; width: 9px; height: 9px; }
 /* one line at any count: the word gives way before the count, at a sidebar far narrower than its default */
@@ -3222,13 +3394,13 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .lt-closed-n { flex-shrink: 0; }
 .lt-closed-toggle:hover { color: var(--text-2); }
 .lt-closed-all {
-  flex-shrink: 0; padding: 2px 8px; border: 1px solid var(--line-med); border-radius: 5px; background: none;
-  font: 400 11.5px var(--ui); color: var(--text-2); cursor: pointer;
+  flex-shrink: 0; padding: 3px 10px; border: 0; border-radius: 8px; background: var(--fill-subtle);
+  font: 500 11.5px var(--ui); color: var(--text-2); cursor: pointer;
 }
-.lt-closed-all:hover:not(:disabled) { color: var(--text-1); border-color: var(--line-btn-hover); }
+.lt-closed-all:hover:not(:disabled) { color: var(--text-1); background: var(--fill-2); }
 .lt-closed-all:disabled, .lt-closed-act:disabled { opacity: .45; cursor: default; }
 .lt-closed-rows { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
-.lt-closed-row { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 6px; color: var(--text-3); min-width: 0; }
+.lt-closed-row { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 9px; color: var(--text-3); min-width: 0; }
 .lt-closed-row:hover { background: var(--fill-subtle); }
 /* a ghost's hollow ring (.ls-ghost .lg-dot): closed reads the same in the list and on the landscape */
 .lt-closed-row .lg-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--text-4); }
@@ -3246,12 +3418,12 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 /* a workspace (design B): a card, its header bar over its terminal. Its outline is a shadow, never a border,
    so the frame is exactly WORKSPACE_CHROME and the terminal's holder the room colsRows counts */
 .ls-node {
-  position: absolute; display: grid; background: var(--bg-pane); border-radius: 8px; overflow: hidden;
-  box-shadow: 0 0 0 1px var(--line-strong2), 0 8px 22px rgba(0, 0, 0, .2);
+  position: absolute; display: grid; background: var(--card); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow);
 }
-.ls-node.selected { box-shadow: 0 0 0 1.5px var(--pane-focus), 0 8px 22px rgba(0, 0, 0, .24); }
-.ls-node.st-waiting { box-shadow: 0 0 0 1px var(--amber), 0 0 0 4px var(--fill-waiting-glow); }
-.ls-node.st-waiting.selected { box-shadow: 0 0 0 1.5px var(--amber), 0 0 0 5px var(--fill-waiting-glow); }
+.ls-node.selected { box-shadow: 0 0 0 1.5px var(--pane-focus), var(--card-shadow); }
+.ls-node.st-waiting { box-shadow: 0 0 0 1.5px var(--amber), 0 10px 28px var(--amber-glow); }
+.ls-node.st-waiting.selected { box-shadow: 0 0 0 2px var(--amber), 0 0 0 5px var(--fill-waiting-glow), 0 10px 28px var(--amber-glow); }
 .ls-node.st-dead { background: var(--bg-pane-dead); }
 .ls-node.placeholder { opacity: .55; }
 .ls-node.focus { left: 0; top: 0; border-radius: 0; box-shadow: none; }
@@ -3334,18 +3506,18 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .ls-node.card {
   --u: calc(1px * var(--ls-inv, 1));
   --ci: calc(5 * var(--u));
-  display: block; border-radius: calc(10 * var(--u));
-  box-shadow: 0 0 0 var(--u) var(--line-strong2), 0 calc(4 * var(--u)) calc(14 * var(--u)) rgba(0, 0, 0, .22);
+  display: block; border-radius: calc(16 * var(--u));
+  box-shadow: 0 0 0 var(--u) var(--card-line), 0 calc(8 * var(--u)) calc(22 * var(--u)) var(--card-drop);
 }
-.ls-node.card.selected { box-shadow: 0 0 0 calc(2 * var(--u)) var(--pane-focus), 0 calc(4 * var(--u)) calc(14 * var(--u)) rgba(0, 0, 0, .26); }
-.ls-node.card.st-waiting { box-shadow: 0 0 0 calc(1.5 * var(--u)) var(--amber), 0 0 0 calc(5 * var(--u)) var(--fill-waiting-glow); }
+.ls-node.card.selected { box-shadow: 0 0 0 calc(2 * var(--u)) var(--pane-focus), 0 calc(8 * var(--u)) calc(22 * var(--u)) var(--card-drop); }
+.ls-node.card.st-waiting { box-shadow: 0 0 0 calc(1.5 * var(--u)) var(--amber), 0 calc(10 * var(--u)) calc(28 * var(--u)) var(--amber-glow); }
 /* the title; what it did, the first line of its agent's latest message (design D), over its terminal's line; the foot
    with the agent, its status and the badges; a dead one's actions. A short card lets go of the terminal's line
    first, a whole line at a time, then the did line, then the foot, each whole. The title and the actions keep their
    room at every zoom of the cards band */
 .ls-card {
   display: flex; flex-direction: column; gap: calc(6 * var(--u)); box-sizing: border-box; height: 100%; overflow: hidden;
-  padding: calc(9 * var(--u)) calc(11 * var(--u)); user-select: none;
+  padding: calc(11 * var(--u)) calc(13 * var(--u)); user-select: none;
   --lh: calc(10.5 * var(--u) * 1.45);
   /* a card's px don't change with the zoom but its type does (each --u is a screen px), so a container query's fixed
      width can't tell how wide it is on screen. This length can: far above 0 while its content box is under 200 screen
@@ -3354,7 +3526,7 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 }
 .ls-card-head { display: flex; align-items: center; gap: calc(7 * var(--u)); min-width: 0; flex-shrink: 0; }
 .ls-card-head .dot { width: calc(8 * var(--u)); height: calc(8 * var(--u)); }
-.ls-card-title { flex: 1; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 calc(12.5 * var(--u))/1.25 var(--ui); color: var(--text-1); }
+.ls-card-title { flex: 1; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 calc(13 * var(--u))/1.25 var(--ui); color: var(--text-1); }
 .ls-node.st-dead .ls-card-title { color: var(--text-3); }
 .ls-card-ticket { flex-shrink: 0; font: 400 calc(10 * var(--u)) var(--mono); color: var(--text-3); }
 /* columns laid out from the bottom that wrap: a row too tall for what's left moves to a second column, past the card's
@@ -3377,7 +3549,7 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .ls-card-text > * { width: 100%; box-sizing: border-box; }
 .ls-card-did {
   flex-shrink: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 400 calc(11 * var(--u))/1.3 var(--ui); color: var(--text-1);
+  font: 400 calc(11.5 * var(--u))/1.3 var(--ui); color: var(--text-2);
 }
 .ls-card-did.bad { color: var(--text-4); }
 /* a size container, for the line's height: whole lines of what's there to fill, never the tops of a line's glyphs */
@@ -3385,12 +3557,12 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .ls-card-line {
   height: round(down, 100cqh, var(--lh)); overflow: hidden; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
-  font: 400 calc(10.5 * var(--u))/var(--lh) var(--mono); color: var(--text-2);
+  font: 400 calc(10.5 * var(--u))/var(--lh) var(--mono); color: var(--text-3);
 }
 .ls-card-line.bad { color: var(--red); }
 .ls-card-foot {
   display: flex; align-items: center; gap: calc(7 * var(--u)); flex-shrink: 0; min-width: 0; overflow: hidden;
-  white-space: nowrap; font: 500 calc(10 * var(--u)) var(--ui); color: var(--text-3);
+  white-space: nowrap; font: 500 calc(10.5 * var(--u)) var(--ui); color: var(--text-3);
 }
 .ls-card-foot .chip { flex-shrink: 0; font-size: calc(9.5 * var(--u)); padding: calc(2 * var(--u)) calc(5 * var(--u)); border-radius: calc(3 * var(--u)); }
 .ls-card-status.st-working { color: var(--teal-text); }
@@ -3683,12 +3855,12 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
 .ls-ghost {
   --u: calc(1px * max(1, var(--ls-inv, 1))); --ci: 0px;
   position: absolute; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
-  height: calc(var(--gh) - 2 * var(--ci)); padding: calc(10 * var(--u)) calc(12 * var(--u)); border-radius: calc(8 * var(--u));
-  border: calc(1.5 * var(--u)) dashed var(--line-strong2); background: color-mix(in srgb, var(--bg-pane) 28%, transparent);
+  height: calc(var(--gh) - 2 * var(--ci)); padding: calc(10 * var(--u)) calc(12 * var(--u)); border-radius: calc(12 * var(--u));
+  border: calc(1 * var(--u)) dashed var(--ghost-line); background: transparent;
   font: 400 calc(11 * var(--u)) var(--ui); color: var(--text-3); user-select: none;
 }
 .ls-band-cards .ls-ghost {
-  --u: calc(1px * var(--ls-inv, 1)); --ci: calc(5 * var(--u));
+  --u: calc(1px * var(--ls-inv, 1)); --ci: calc(5 * var(--u)); border-radius: calc(16 * var(--u));
   height: calc(var(--ls-gh, var(--gh)) - 2 * var(--ci)); padding: calc(7 * var(--u)) calc(9 * var(--u));
 }
 .ls-ghost.hidden { display: none; }
@@ -3696,8 +3868,7 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
 .ls-ghost.dragging { z-index: 6; box-shadow: 0 0 0 calc(1.5 * var(--u)) var(--pane-focus), 0 18px 40px rgba(0, 0, 0, .38); }
 /* W8: a step not started yet (Inbox.dc.html's Tester, Zoomed.dc.html's): a workspace's card, faded, its dot filled grey
    rather than a closed one's ring, what starts it in plain type, no buttons */
-.ls-ghost.planned { border: calc(1 * var(--u)) solid var(--line-strong); background: var(--bg-pane); opacity: .8; }
-.ls-band-cards .ls-ghost.planned { border-color: transparent; }
+.ls-ghost.planned { border: calc(1 * var(--u)) dashed var(--ghost-line); background: transparent; }
 .ls-ghost.planned .lg-dot { border: none; background: var(--idle); width: calc(7 * var(--u)); height: calc(7 * var(--u)); }
 .ls-ghost.planned .lg-title { color: var(--text-1); }
 .ls-ghost.planned .lg-line { font: 400 calc(12 * var(--u))/1.4 var(--ui); color: var(--text-3); }
@@ -4058,17 +4229,18 @@ button.ls-step:hover { border-color: var(--line-strong2); }
 .ls-attach-s { flex-shrink: 100; min-width: 0; }
 .ls-attach.context .ls-attach-t { max-width: 112px; }
 .ls-attach.context { color: var(--teal-text); background: color-mix(in srgb, var(--teal) 6%, var(--bg-pane)); border: 1px dashed color-mix(in srgb, var(--teal) 45%, transparent); }
+/* in the status pill's strip under the view (.main), beside the minimap (Landscape.tsx's MINIMAP: 196 px wide, 12 px in) */
 .ls-hud {
-  position: absolute; left: 50%; bottom: 12px; z-index: 5; transform: translateX(-50%); display: flex; gap: 2px; padding: 3px; border-radius: 8px;
-  background: var(--bg-chrome); box-shadow: 0 0 0 1px var(--line-strong2), 0 4px 14px rgba(0, 0, 0, .22);
+  position: absolute; right: 218px; bottom: -44px; z-index: 5; box-sizing: border-box; display: flex; align-items: center; gap: 0; anchor-name: --ls-hud;
+  height: 34px; padding: 0 3px; border-radius: 999px;
 }
 .ls-hud-btn {
-  min-width: 24px; height: 22px; padding: 0 7px; border: none; border-radius: 5px; background: none;
-  font: 500 11px var(--ui); color: var(--text-2); cursor: pointer;
+  min-width: 28px; height: 28px; padding: 0 9px; border: none; border-radius: 14px; background: none;
+  font: 500 12px var(--ui); color: var(--text-1); cursor: pointer;
 }
 .ls-hud-btn:hover:not(:disabled) { color: var(--text-1); background: var(--fill-subtle); }
 .ls-hud-btn:disabled { opacity: .4; cursor: default; }
-.ls-hud-btn.pct { min-width: 46px; font-variant-numeric: tabular-nums; }
+.ls-hud-btn.pct { min-width: 46px; padding: 0 6px; font: 400 11.5px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
 /* away from 100% a terminal on the landscape takes no mouse (Landscape.tsx, mouseAt): no I-beam, no hover reports */
 .ls-viewport.ls-mouse-off .ls-world .ls-term .xterm { pointer-events: none; }
 .ls-hint {
@@ -4078,7 +4250,7 @@ button.ls-step:hover { border-color: var(--line-strong2); }
   opacity: 0; transition: opacity var(--dur-2) var(--ease-enter);
 }
 .ls-viewport.ls-mouse-off.ls-term-hover .ls-hint { opacity: 1; }
-.ls-banners { display: flex; flex-direction: column; flex-shrink: 0; }
+.ls-banners { display: flex; flex-direction: column; flex-shrink: 0; background: var(--bg-app); }
 .ls-banner {
   display: flex; align-items: center; gap: 10px; padding: 6px 12px; font: 400 11px var(--ui); color: var(--text-2);
   background: var(--bg-chrome); border-bottom: 1px solid var(--line-soft);
@@ -4090,15 +4262,14 @@ button.ls-step:hover { border-color: var(--line-strong2); }
 
 /* S7: Needs you (design D, "Inbox"): the top bar's button, amber while something waits, and the tray it drops down.
    The top bar's buttons keep to one line: a narrow window gives way elsewhere, never by wrapping a label */
-.topbar > button.primary { white-space: nowrap; flex-shrink: 0; }
-/* a narrow window makes room by letting go of the name beside the feather and the ⌘N hint */
+/* a narrow window makes room by letting go of the corner capsule's name (off the landscape, where the capsule fits its words) */
 @media (max-width: 1000px) {
-  .topbar .brand .name, .topbar > button.primary .kbd { display: none; }
+  .app:not(.on-landscape) .side-chrome .brand .name { display: none; }
 }
-.ny-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; box-sizing: border-box; height: 24px; white-space: nowrap; padding: 0 9px; border: 1px solid var(--line-btn); font: 500 11px var(--ui); color: var(--text-3); }
-.ny-btn.on { color: var(--amber-text); background: var(--fill-waiting); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
-.ny-btn.on:hover { color: var(--amber-text); background: color-mix(in srgb, var(--amber) 20%, transparent); }
-.ny-n { min-width: 15px; padding: 0 5px; border-radius: 8px; background: var(--amber); color: var(--on-amber); font: 600 10px/15px var(--ui); font-variant-numeric: tabular-nums; text-align: center; }
+.ny-btn { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; box-sizing: border-box; height: 30px; white-space: nowrap; padding: 0 12px 0 10px; border: 0; border-radius: 999px; font: 500 13px var(--ui); color: var(--text-1); }
+.ny-btn .ico { width: 15px; height: 15px; margin: 0; flex-shrink: 0; }
+.ny-btn:hover, .ny-btn[aria-expanded="true"] { color: var(--text-1); background: var(--fill-subtle); }
+.ny-n { min-width: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--amber); color: var(--on-amber); font: 600 11px/18px var(--ui); font-variant-numeric: tabular-nums; text-align: center; }
 /* under its button however long it grows: the head and foot stay, the list between them scrolls */
 .mb-menu.ny-tray { width: 320px; max-width: calc(100vw - 16px); padding: 0; border-radius: 10px; overflow: hidden; outline: none; }
 .ny-head { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 10px 12px; border-bottom: 1px solid var(--line-med); }
@@ -4133,25 +4304,25 @@ button.ls-step:hover { border-color: var(--line-strong2); }
 
 
 /* S8: first run. The top bar with the landscape on (designs G, D and O); what doesn't fit folds behind » (TopBar.tsx) */
-.tb-keys { flex-shrink: 0; box-sizing: border-box; height: 24px; white-space: nowrap; padding: 0 9px; border: 1px solid var(--line-btn); font: 500 11px var(--ui); color: var(--text-2); }
-.tb-keys[aria-expanded="true"] { color: var(--text-1); background: var(--fill-selected); }
 .tab.tb-more { flex-shrink: 0; white-space: nowrap; }
 .tb-probe { position: absolute; visibility: hidden; pointer-events: none; }
 .topbar .tabs { flex-shrink: 0; }
 .topbar .tab { white-space: nowrap; }
-.topbar .brand { flex-shrink: 0; }
 /* the shortcuts sheet (design G): under its button; the head and foot stay, the rows between them scroll */
 .mb-menu.ls-keys { width: 370px; max-width: calc(100vw - 16px); padding: 0; border-radius: 12px; overflow: hidden; outline: none; background: var(--bg-chrome); border-color: var(--line-strong2); }
-.ls-keys-head { display: flex; align-items: center; flex-shrink: 0; padding: 12px 10px 8px 16px; }
+.ls-keys-head { display: flex; align-items: center; flex-shrink: 0; padding: 10px 10px 6px 16px; }
 .ls-keys-title { flex: 1; font: 500 13px var(--ui); color: var(--text-1); }
 .mb-menu .ls-keys-x { padding: 0 6px; font: 400 15px/20px var(--ui); color: var(--text-4); }
-.ls-keys-list { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; padding: 2px 16px 12px; }
+.ls-keys-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding: 2px 16px 10px; }
 /* 4 px between rows keeps all 29 on one screen at 1024 × 768, unscrolled */
 .ls-keys-sec { display: flex; flex-direction: column; gap: 4px; }
 .ls-keys-sec h4 { margin: 0; font: 400 11px var(--ui); color: var(--text-4); text-transform: uppercase; letter-spacing: .06em; }
 .ls-keys-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font: 400 12.5px var(--ui); color: var(--text-2); }
 .ls-keys-row kbd { flex-shrink: 0; font: 400 11px var(--mono); color: var(--text-1); }
-.ls-keys-foot { flex-shrink: 0; padding: 10px 16px 12px; border-top: 1px solid var(--line-med); font: 400 11.5px/1.45 var(--ui); color: var(--text-4); }
+.ls-keys-foot { flex-shrink: 0; padding: 8px 16px 10px; border-top: 1px solid var(--line-med); font: 400 11.5px/1.45 var(--ui); color: var(--text-4); }
+/* the guide (⌘/), beside the sheet's close */
+.mb-menu .ls-keys-guide { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; font: 500 12px var(--ui); color: var(--text-2); }
+.mb-menu .ls-keys-guide kbd { font: 400 11px var(--mono); color: var(--text-3); }
 
 /* the empty landscape (design H): only its buttons take presses, so anywhere else is the landscape's */
 .ls-empty { position: absolute; inset: 0; z-index: 4; display: flex; align-items: safe center; justify-content: center; overflow-y: auto; padding: 16px; pointer-events: none; font: 400 13px var(--ui); color: var(--text-1); }

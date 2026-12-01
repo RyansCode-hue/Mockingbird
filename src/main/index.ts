@@ -536,12 +536,14 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
-    // the top bar folds what doesn't fit behind », down to the brand, the open tab, Needs you and + New: about 500 px
+    // the toolbar folds what doesn't fit behind », down to the open tab, Needs you and + New
     minWidth: 640,
     title: "Mockingbird",
-    backgroundColor: "#1a1917",
+    // the canvas (--canvas), which runs under the whole window
+    backgroundColor: "#141312",
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 14, y: 12 },
+    // in the window's corner capsule (.side-chrome), which never moves: centred 34 px down, level with the toolbar
+    trafficLightPosition: { x: 27, y: 27 },
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,

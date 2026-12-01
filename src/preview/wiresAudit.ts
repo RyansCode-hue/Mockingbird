@@ -1474,6 +1474,9 @@ async function stepListAudit(env: WiresAuditEnv, out: Record<string, unknown>): 
   };
   out.listed = listed;
   if (!r) return;
+  // the tree's list scrolls: its last row may start below it, where a click would land on the Closed list's head
+  r.scrollIntoView({ block: "nearest" });
+  await sleep(100);
   let mark = env.calls.length;
   await drive([{ mouse: { ...mid(r), clickCount: 1 } }]);
   await sleep(500);
@@ -1638,11 +1641,14 @@ const tpNow = (el: HTMLElement | null) =>
     error: el.querySelector('[role="alert"]')?.textContent ?? null,
     keyboard: el.contains(document.activeElement),
   };
-/** An empty spot of the landscape in view, outside every area: where a right-click's New workspace rows make what's loose. */
+/**
+ * An empty spot of the landscape in view, outside every area: where a right-click's New workspace rows make what's loose.
+ * From the view's foot up (the zoom and the minimap sit under the view, in the status pill's strip).
+ */
 const spaceUnder = (): Pt => {
   const v = document.querySelector<HTMLElement>(".ls-viewport")!.getBoundingClientRect();
   const areas = [...document.querySelectorAll<HTMLElement>(".ls-world .ls-area, .ls-world .ls-area-pill")].map((a) => a.getBoundingClientRect());
-  for (let y = v.bottom - 90; y > v.top + 40; y -= 24)
+  for (let y = v.bottom - 30; y > v.top + 40; y -= 24)
     for (let x = v.left + 40; x < v.right - 200; x += 24) {
       const el = document.elementFromPoint(x, y);
       if (areas.some((a) => x >= a.left - 8 && x <= a.right + 8 && y >= a.top - 8 && y <= a.bottom + 8)) continue;

@@ -76,10 +76,10 @@ describe.skipIf(!local)("a stack's and a workspace's tabs, on the landscape", ()
 
 describe.skipIf(!local)("⌘K on the landscape", () => {
   it("offers Focus, its room rows for the selected area, and nothing of the grid's: no pin, no columns, no pane numbers", async () => {
-    // whatever side bar view the grid last left, the tree shows, and ⌘K's row says it hides it
+    // whatever side bar view the grid last left, the tree shows, and ⌘K's row says it folds the side bar
     const a = await run("palette", "&staleSideView=scm");
     expect(a.none).toEqual({ room: [], grid: [], numbered: [] });
-    expect(a.treeRow).toBe("Hide the area tree");
+    expect(a.treeRow).toBe("Fold the side bar");
     expect(a.room).toEqual({ room: [expect.stringMatching(/^Invite a teammate to #5101/), expect.stringMatching(/^House board — #5101/)], grid: [], numbered: [], focus: "⌘E" });
     expect(a.focused).toEqual({ front: "s1" });
     expect(a.plain).toEqual([expect.stringMatching(/^Share #5102 .* as a team room$/)]);

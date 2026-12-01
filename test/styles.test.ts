@@ -49,4 +49,25 @@ describe("the stylesheet", () => {
     // tints alone are translucent: over the terminal's text they'd be unreadable
     for (const banner of [".wait-banner", ".stall-banner", ".team-pane-note"]) expect(rule(banner), banner).toMatch(/background:[^;]*var\(--bg-pane\)/);
   });
+
+  it("puts glass only on the chrome floating over the canvas, never behind a terminal, and makes it opaque under Reduce transparency", () => {
+    // every rule that blurs what's behind it, by its selectors (a rule that turns the blur off doesn't count)
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const blurring = [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter((m) => /(?:^|[;\s])backdrop-filter:\s*(?!none\b)[^\s;]/.test(m[2]))
+      .flatMap((m) => m[1].split(",").map((s) => s.trim()))
+      .filter(Boolean);
+    const chrome = [".topbar > .tabs", ".topbar > .tb-right", ".side-chrome", ".sidebar", ".statusbar", ".ls-hud", ".ls-minimap", ".ls-sw-tree", ".ls-sw-bar"];
+    expect([...new Set(blurring)].sort()).toEqual([...chrome].sort());
+    for (const s of blurring) expect(s, s).not.toMatch(/pane|xterm|term|ls-node|ls-card|ls-window|ls-focus/);
+    // Reduce transparency: the same chrome, on an opaque surface, with no blur
+    const reduced = css.match(/@media \(prefers-reduced-transparency: reduce\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    for (const s of chrome) expect(reduced, s).toContain(s);
+    expect(reduced).toMatch(/background:\s*var\(--glass-solid\)/);
+    expect(reduced).toMatch(/backdrop-filter:\s*none/);
+    // moderate: the canvas under the chrome can hold many live terminals
+    const blur = Number(css.match(/--glass-blur:\s*blur\((\d+)px\)/)?.[1]);
+    expect(blur).toBeGreaterThan(0);
+    expect(blur).toBeLessThanOrEqual(30);
+  });
 });

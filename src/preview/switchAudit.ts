@@ -243,7 +243,7 @@ async function palettePart(out: Record<string, unknown>) {
   const none = await palette();
   await paletteClose();
   out.none = { room: roomRows(none), grid: gridRows(none), numbered: numbered(none) };
-  out.treeRow = none.find((r) => r.label.includes("the area tree"))?.label ?? null;
+  out.treeRow = none.find((r) => r.label.includes("the side bar"))?.label ?? null;
   // a session in a room's area, then one in an area that's no room
   await selectWs("s1");
   const room = await palette();

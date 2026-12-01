@@ -461,13 +461,20 @@ const DOCKS = [
   { view: "scm", tool: "changes", fn: "scmStatus" },
   { view: "run", tool: "run", fn: "runProfile" },
 ];
+/** The side bar folded: its panel's width, a slim rail of the icons. */
+const RAIL_W = 56;
 /** Steps' helpers for the side bar: its panel's tool and session, the rail's pressed views, a rail button, its width, whether the tree shows. */
 const SIDE = `
       const panel = () => $(".sidebar .side-tool");
       const info = () => { const p = panel(); return p ? { tool: p.dataset.tool, session: p.dataset.session ?? null } : null; };
       const pressed = () => [...document.querySelectorAll(".activitybar .ab-btn")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.view);
       const btn = (v) => $('.activitybar .ab-btn[data-view="' + v + '"]');
-      const sideW = () => Math.round($(".sidebar").getBoundingClientRect().width);
+      // the panel as it shows: its box less what its clip takes off its right (folded, all but the rail)
+      const sideW = () => {
+        const p = $(".sidebar");
+        const clip = (getComputedStyle(p).clipPath.match(/inset\\(([^)]*)\\)/)?.[1] ?? "0").split(" round")[0].trim().split(/\\s+/).map(parseFloat);
+        return Math.round(p.getBoundingClientRect().width - Math.max(0, clip[clip.length === 1 ? 0 : 1] ?? 0));
+      };
       const treeShown = () => sideW() > 0 && ($(".sidebar .area-tree")?.getClientRects().length ?? 0) > 0;
       const until = async (ok, ms = 3000) => { for (let i = 0; i < ms / 50 && !ok(); i++) await sleep(50); return ok(); };
       const docks = ${JSON.stringify(DOCKS)};`;
@@ -513,7 +520,7 @@ describe.skipIf(!local)("the rail while a workspace is in focus", () => {
       await until(() => !panel());
       const back = state();
       await click(btn("sessions"));
-      await until(() => sideW() === 0);
+      await until(() => sideW() === ${RAIL_W});
       return { start, opened, files, back, shut: state() };`
     );
     expect(r.start).toMatchObject({ focus: true, tree: false, tool: null, pressed: [] });
@@ -538,12 +545,13 @@ describe.skipIf(!local)("the rail while a workspace is in focus", () => {
         await sleep(200);
         const p = panel().getBoundingClientRect();
         const node = $(".ls-focus .ls-node.focus").getBoundingClientRect();
-        const bar = $(".activitybar").getBoundingClientRect();
+        // the rail's icons, in a row at the side bar's top while it shows
+        const bar = $(".activitybar .ab-btn").getBoundingClientRect();
         out.push({
           view: d.view,
           tool: info(),
           pressed: pressed(),
-          place: { afterRail: p.left >= bar.right - 1, beforeWorkspace: p.right <= node.left + 1, wide: p.width >= 150, tall: p.height >= node.height - 2 },
+          place: { underRail: p.top >= bar.bottom - 1, beforeWorkspace: p.right <= node.left + 1, wide: p.width >= 150, tall: p.bottom >= node.bottom - 2 },
           asked: [...new Set(calls().slice(mark).filter((c) => c.fn === d.fn).map((c) => c.args[0]))],
           focus: !!$(".ls-focus"),
           // nothing of the side bar's or a tool's sits to the workspace's right
@@ -557,7 +565,7 @@ describe.skipIf(!local)("the rail while a workspace is in focus", () => {
         view: d.view,
         tool: { tool: d.tool, session: "s5" },
         pressed: [d.view],
-        place: { afterRail: true, beforeWorkspace: true, wide: true, tall: true },
+        place: { underRail: true, beforeWorkspace: true, wide: true, tall: true },
         asked: ["s5"],
         focus: true,
         right: false,
@@ -607,16 +615,16 @@ describe.skipIf(!local)("the rail while a workspace is in focus", () => {
       await click(btn("scm"));
       await until(() => !!panel());
       await click(btn("scm"));
-      await until(() => !panel() && sideW() === 0);
+      await until(() => !panel() && sideW() === ${RAIL_W});
       const again = state();
       await click(btn("run"));
       await until(() => !!panel());
       await click($(".sidebar .side-tool .side-close"));
-      await until(() => !panel() && sideW() === 0);
+      await until(() => !panel() && sideW() === ${RAIL_W});
       return { again, x: state() };`
     );
-    expect(r.again).toEqual({ panel: false, side: 0, focus: true, pressed: [] });
-    expect(r.x).toEqual({ panel: false, side: 0, focus: true, pressed: [] });
+    expect(r.again).toEqual({ panel: false, side: RAIL_W, focus: true, pressed: [] });
+    expect(r.x).toEqual({ panel: false, side: RAIL_W, focus: true, pressed: [] });
   }, 120_000);
 
   it("leaves the landscape's side bar as it was before focus, whatever the slot held in focus", async () => {
@@ -643,7 +651,7 @@ describe.skipIf(!local)("the rail while a workspace is in focus", () => {
       ${leave}
       return { before, inFocus, after: treeShown(), pref: localStorage.getItem("mb.side") };`
     );
-    expect(shown).toEqual({ before: true, inFocus: 0, after: true, pref: expect.not.stringMatching(/true/) });
+    expect(shown).toEqual({ before: true, inFocus: RAIL_W, after: true, pref: expect.not.stringMatching(/true/) });
     // the tree hidden on the landscape: shown in focus by Sessions, then a tool docked there and closed
     const hidden = await drive<{ before: boolean; tree: boolean; after: boolean; side: number }>(
       "side=closed&lsFocus=s5",
@@ -661,7 +669,7 @@ describe.skipIf(!local)("the rail while a workspace is in focus", () => {
       ${leave}
       return { before, tree, after: treeShown(), side: sideW() };`
     );
-    expect(hidden).toEqual({ before: false, tree: true, after: false, side: 0 });
+    expect(hidden).toEqual({ before: false, tree: true, after: false, side: RAIL_W });
   }, 180_000);
 
   it("ends focus for ⇧⌘F, Search opening beside the workspace on the landscape: its field takes the keyboard where the zoom draws it, else the landscape does", async () => {

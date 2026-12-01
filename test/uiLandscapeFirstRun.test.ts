@@ -821,14 +821,15 @@ describe.skipIf(!local)("the top bar", () => {
     expect(b.whatsNew).toBe(true);
   };
 
-  it("has the tabs, Needs you, ? Shortcuts and + New, whose menu opens at the view's centre", async () => {
+  it("has the views, Needs you, + New, ? Shortcuts and Settings, whose + New menu opens at the view's centre", async () => {
     const b = await run("b");
     whole(b);
-    expect(b.tabs).toEqual(["Landscape", "Dashboard", "WorkTracker", "Council", "Settings"]);
+    expect(b.tabs).toEqual(["Landscape", "Dashboard", "WorkTracker", "Council"]);
     expect(b.keys).toBe(true);
     expect(b.more).toBe(null);
-    expect(b.height).toBeLessThanOrEqual(41);
-    expect(b.items.slice(-3)).toEqual([expect.stringMatching(/^Needs you/), "? Shortcuts", "+ New"]);
+    // the row the toolbar shares with the corner capsule (48 px tall, 10 px down), and 8 px under it
+    expect(b.height).toBe(66);
+    expect(b.items.slice(-4)).toEqual([expect.stringMatching(/^Needs you/), "+ New", "? Shortcuts", "Settings"]);
     expect(b.newMenu.rows.filter((r: string) => CREATE.includes(r))).toEqual(CREATE);
     expect(Math.abs(b.newMenu.at.x - b.newMenu.centre.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(b.newMenu.at.y - b.newMenu.centre.y)).toBeLessThanOrEqual(1);
@@ -847,7 +848,7 @@ describe.skipIf(!local)("the top bar", () => {
     expect(b.madeInFocus).toEqual({ group: "5102", inArea: true });
   }, 120_000);
 
-  for (const [size, tab] of [["560x700", "sessions"], ["575x700", "sessions"], ["558x700", "settings"], ["563x700", "settings"]] as const)
+  for (const [size, tab] of [["640x700", "sessions"], ["655x700", "sessions"], ["558x700", "settings"], ["563x700", "settings"]] as const)
     it(`fits its items inside the window at ${size} on ${tab}`, async () => {
       const b = await run("b", `case=edges&tab=${tab}`, size);
       whole(b);
@@ -882,23 +883,29 @@ describe.skipIf(!local)("the top bar", () => {
     expect(b.tOnMore).toBe(null);
   }, 120_000);
 
-  for (const size of ["1024x768", "860x700"])
-    it(`keeps everything whole at ${size}`, async () => {
-      const b = await run("b", "", size);
-      whole(b);
-      expect(b.tabs).toHaveLength(5);
-      expect(b.keys).toBe(true);
-    }, 120_000);
+  it("keeps everything whole at 1024x768, every view on the bar with the side bar folded", async () => {
+    const b = await run("b", "side=closed", "1024x768");
+    whole(b);
+    expect(b.tabs).toEqual(["Landscape", "Dashboard", "WorkTracker", "Council"]);
+    expect(b.keys).toBe(true);
+  }, 120_000);
+
+  it("keeps everything whole at 860x700, beside the side bar", async () => {
+    const b = await run("b", "", "860x700");
+    whole(b);
+    expect(b.tabs).toContain("Landscape");
+  }, 120_000);
 
   it("folds what doesn't fit behind » in a narrower window, nothing lost", async () => {
     const b = await run("b", "case=fold", "640x700");
     whole(b);
     expect(b.more).toMatch(/^» \d more/);
     expect(b.tabs).toContain("Landscape");
-    expect(b.items.at(-1)).toBe("+ New");
+    expect(b.items).toContain("+ New");
     expect(b.foldMenu).toContain("? Shortcuts");
-    // every tab is either on the bar or in the menu
-    for (const t of ["Dashboard", "WorkTracker", "Council", "Settings"]) expect([t, b.tabs.includes(t) || b.foldMenu.includes(t)]).toEqual([t, true]);
+    // every view is either on the bar or in the menu, and Settings is the gear or in the menu
+    for (const t of ["Dashboard", "WorkTracker", "Council"]) expect([t, b.tabs.includes(t) || b.foldMenu.includes(t)]).toEqual([t, true]);
+    expect(b.items.includes("Settings") || b.foldMenu.includes("Settings")).toBe(true);
     expect(b.sheetFolded).toEqual({ open: true, inWindow: true });
     expect(b.hadShortcutRow).toBe(true);
     expect(b.toSettings).toBe(true);
@@ -912,8 +919,9 @@ describe.skipIf(!local)("the top bar", () => {
   }, 120_000);
 
   it("has the sheet whole at 1024×768, and takes turns with the tray and the palette", async () => {
-    // headless Chrome's --window-size counts 87 px of its own above the page
-    const b = await run("b", "case=sheet", "1024x855");
+    // headless Chrome's --window-size counts 87 px of its own above the page; the side bar folded, so ? is on the bar
+    // (beside the side bar shown it's the first to fold behind »)
+    const b = await run("b", "case=sheet&side=closed", "1024x855");
     expect(b.window).toEqual({ w: 1024, h: 768 });
     expect(b.sheet).toEqual({ open: true, inWindow: true, scrolls: false, keyboard: "sheet" });
     expect(b.sheetToggled).toEqual({ open: false, keyboard: "topbar:? Shortcuts" });
@@ -982,7 +990,7 @@ describe.skipIf(!local)("a session started from a dialog while main is slow to s
         const push = (k) => (window.__mbKeys ??= []).push(k);
         const pressOn = (el) => { const r = el.getBoundingClientRect(); push({ mouse: { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), clickCount: 1 } }); };
         if (t.step === 0) {
-          const b = document.querySelector(".topbar > button.primary");
+          const b = document.querySelector(".topbar .tb-new");
           if (!b || !document.querySelector(".ls-world .ls-node")) return null;
           pressOn(b);
           t.step = 1;

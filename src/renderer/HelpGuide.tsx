@@ -12,7 +12,7 @@ export function HelpGuide() {
     ["⌘G", "stack the selected workspaces into one card with tabs"],
     ["⌥↑ ⌥↓", "move the focused Dashboard card up or down its column, as dragging it does (esc cancels a drag)"],
     ["⌘P", "go to a file in the focused session's folder (name:42 jumps to a line)"],
-    ["⌘\\", "the area tree to the rail and back"],
+    ["⌘\\", "the side bar folded to its rail and back (its button at the corner capsule's end, too)"],
     ["⌘B ⌘⇧E", "Files — the selected session's folder"],
     ["⌃⇧G", "Changes — stage, commit, push"],
     ["⌘⇧D", "Run and debug — the selected worktree's services"],
