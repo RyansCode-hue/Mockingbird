@@ -2108,6 +2108,7 @@ const plans: Plans = new Plans({
       return null;
     }
   },
+  knownRepos: () => indexRepos(store.settings.repoRoots).map((r) => r.path),
   ticketTitleOf: (id) => pipeline.get(id)?.title ?? null,
   councilOf: (id) => collab.councilOf(id),
   onChanged: () => toWindow("plans:changed"),

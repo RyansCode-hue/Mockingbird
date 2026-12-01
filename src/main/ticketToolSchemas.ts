@@ -147,7 +147,7 @@ export const TICKET_TOOL_SCHEMAS = [
               agent: { type: "string", enum: ["claude", "codex", "terminal"], description: "What runs it: an agent, or a terminal running prompt as a command on an agent's tree" },
               model: { type: "string", description: "A model this Mac's agent offers; left out, its default" },
               effort: { type: "string", description: "An effort its agent takes; left out, its default" },
-              repo: { type: "string", description: 'With folder "new": the repo of this area its worktree is made in; left out, the Orchestrator\'s' },
+              repo: { type: "string", description: 'With folder "new": the absolute path of the repo its worktree is made in: one this area\'s workspaces are in, or any repo Mockingbird finds under its repo folders (in a team room\'s area, only the area\'s); left out, the Orchestrator\'s. A refusal lists the repos it may use' },
               folder: {
                 description: '"orchestrator": in this Orchestrator\'s folder, on its ticket\'s branch; "new": a worktree of its own; { same_as: key }: an earlier step\'s folder',
                 anyOf: [

@@ -251,6 +251,12 @@ interface StepsProps {
   folding?: { open: ReadonlySet<string>; toggle: (key: string) => void };
 }
 
+/** A plan step's repo choices: its area's, then (outside a team room) the others Mockingbird finds, grouped when both. */
+export function planRepoOptions(view: Pick<PlanView, "repos" | "otherRepos">, area: string): SelectOption[] {
+  const of = (rs: readonly string[], group?: string) => rs.map((r) => ({ value: r, label: baseName(r), description: r, ...(group ? { group } : {}) }));
+  return view.otherRepos.length ? [...of(view.repos, `In ${area}`), ...of(view.otherRepos, "Other repos")] : of(view.repos);
+}
+
 /** The models `agent` offers on this Mac (`catalog`, none while it can't be read) as a step's model choices: its default first, and `current` kept when the catalog doesn't list it. */
 export function modelOptionsFor(catalog: ModelCatalog | null, agent: AgentKind, current: string | null | undefined): SelectOption[] {
   const models = catalog ? catalog[agent].models : [];
@@ -1299,7 +1305,7 @@ export function PlanPicker({ view, gone, newer, dismissing, areaTitle, onLayOut,
   }, [view.id]);
   const [body, setBody] = useState<Plan>(() => structuredClone(view.held.plan));
   const ctx = useMemo(
-    () => ({ me: view.me, existing: view.existing, installed: view.installed, catalog, repos: view.repos, room: !!view.room, ticket: view.held.ticket, tickets: view.tickets.map((t) => t.id) }),
+    () => ({ me: view.me, existing: view.existing, installed: view.installed, catalog, repos: view.repos, otherRepos: view.otherRepos, room: !!view.room, ticket: view.held.ticket, tickets: view.tickets.map((t) => t.id) }),
     [view, catalog]
   );
   const several = view.tickets.length > 1;
@@ -1476,12 +1482,12 @@ export function PlanPicker({ view, gone, newer, dismissing, areaTitle, onLayOut,
                     onChange={(v) => setBody((b) => withPlanStep(b, s.key, { ticket: v || undefined }))}
                   />
                 )}
-                {s.folder === "new" && view.repos.length > 1 && (
+                {s.folder === "new" && view.repos.length + view.otherRepos.length > 1 && (
                   <Select
                     className="tp-repo"
                     value={s.repo ?? view.me.repo ?? ""}
-                    title={`The repo of ${areaTitle(view.area) ?? view.area} that ${s.name}'s worktree is made in`}
-                    options={view.repos.map((r) => ({ value: r, label: baseName(r) }))}
+                    title={`The repo ${s.name}'s worktree is made in: ${areaTitle(view.area) ?? view.area}'s${view.otherRepos.length ? ", or another under Mockingbird's repo folders" : ""}`}
+                    options={planRepoOptions(view, areaTitle(view.area) ?? view.area)}
                     onChange={(v) => setBody((b) => withPlanStep(b, s.key, { repo: v === view.me.repo ? undefined : v }))}
                   />
                 )}

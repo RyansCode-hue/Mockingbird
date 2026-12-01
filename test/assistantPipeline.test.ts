@@ -229,6 +229,7 @@ const view = (over: Partial<PlanView> = {}): PlanView => ({
   existing: {},
   installed: ["claude", "codex"],
   repos: ["/code/atticus"],
+  otherRepos: [],
   problem: null,
   newer: null,
   ...over,

@@ -15,6 +15,7 @@ import { BY_YOU, type ModelCatalog, type NewSessionRequest, type SessionInfo } f
 import { ROOM_LINE, type Wire } from "../src/shared/wires";
 import { fence } from "../src/shared/fence";
 import { tempDir } from "./helpers";
+import { planRepoOptions } from "../src/renderer/TemplatePicker";
 
 const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo =>
   ({ id, title: id, ticketTitle: null, ticketId: null, repoPath: "/code/backoffice", branch: "b", taskGroup: "4182", status: "idle", agent: "claude", cwd: `/w/${id}`, kind: "work", extraDirs: [], ...over }) as SessionInfo;
@@ -45,7 +46,7 @@ const shown = (over: Partial<Plan> = {}): Plan => ({ ...readPlanArgs(toolPlan())
  * An Orchestrator ("orch") on #4182 in its area, the area's other workspaces (each a kind a plan may or mayn't name), a
  * workspace in another area, the wire book and the plans, and stand-ins for what laying a plan out makes.
  */
-function setup(o: { groupRooms?: Record<string, string>; takenOver?: Record<string, string>; installed?: ("claude" | "codex")[]; catalog?: ModelCatalog | null; roomsKnown?: boolean; outsideSandbox?: string[]; title?: string; file?: string } = {}) {
+function setup(o: { groupRooms?: Record<string, string>; takenOver?: Record<string, string>; installed?: ("claude" | "codex")[]; catalog?: ModelCatalog | null; roomsKnown?: boolean; outsideSandbox?: string[]; title?: string; file?: string; knownRepos?: string[] } = {}) {
   const dir = tempDir("plans");
   const logged: string[] = [];
   const log = (context: string, err: unknown) => void logged.push(`${context}: ${err instanceof Error ? err.message : String(err)}`);
@@ -89,6 +90,7 @@ function setup(o: { groupRooms?: Record<string, string>; takenOver?: Record<stri
     roomsKnown: () => o.roomsKnown ?? true,
     installed: async () => o.installed ?? ["claude", "codex"],
     catalog: async () => (o.catalog === undefined ? CATALOG : o.catalog),
+    knownRepos: () => o.knownRepos ?? [],
     ticketTitleOf: (id) => pipeline.get(id)?.title ?? null,
     onChanged: () => void changes.n++,
     log,
@@ -268,7 +270,7 @@ describe("parsePlan: section 4's limits and the strict shape", () => {
     ["a model not in the catalog", () => check(shown({ steps: [{ ...shown().steps[0], model: "gpt-9" }, shown().steps[1]] })), /“Coder”'s model, "gpt-9", isn't one this Mac's Codex offers/],
     ["a model with no catalog", () => check(shown({ steps: [{ ...shown().steps[0], model: "gpt-5.5" }, shown().steps[1]] }), { catalog: null }), /models this Mac offers can't be read now/],
     ["an effort not offered", () => check(shown({ steps: [{ ...shown().steps[0], effort: "max" }, shown().steps[1]] })), /“Coder”'s effort, "max", isn't one Codex takes \(medium, high\)/],
-    ["a repo outside its area", () => check(shown({ steps: [{ ...shown().steps[0], folder: "new", repo: "/Users/you" }, shown().steps[1]] })), /“Coder”'s repo, "\/Users\/you", isn't one of its area's \(\/code\/backoffice\)/],
+    ["a repo outside its area", () => check(shown({ steps: [{ ...shown().steps[0], folder: "new", repo: "/Users/you" }, shown().steps[1]] })), /“Coder”'s repo, "\/Users\/you", isn't one of its area's or a repo Mockingbird finds under its repo folders \(\/code\/backoffice\): a plan makes worktrees only in those/],
     ["a repo on a shared folder", () => check(shown({ steps: [{ ...shown().steps[0], repo: "/code/backoffice" }, shown().steps[1]] })), /works in another workspace's folder, and so in its repo: leave repo out/],
     ["a terminal's {ticket}", () => check(shown({ steps: [...shown().steps, { key: "dev", name: "Dev server", agent: "terminal", folder: "orchestrator", prompt: "echo {ticket}" }], wires: [...shown().wires, { from: ME, to: "dev", type: "worktree" }] })), /terminal, whose command doesn't take \{ticket\}/],
     ["a terminal with no worktree wire", () => check(shown({ steps: [...shown().steps, { key: "dev", name: "Dev server", agent: "terminal", folder: "orchestrator", prompt: "npm run dev" }] })), /a terminal with no shared worktree wire from me/],
@@ -338,6 +340,57 @@ describe("parsePlan: section 4's limits and the strict shape", () => {
   it("reads main's spelling strictly too: the window's plan with a field it doesn't have is refused", () => {
     expect(() => readShownPlan({ ...shown(), steps: [{ ...shown().steps[0], extraDirs: ["/"] }] })).toThrow(/\("extraDirs"\)/);
     expect(() => readShownPlan({ ...shown(), wires: [{ ...shown().wires[0], tool_output: false }] })).toThrow(/\("tool_output"\)/);
+  });
+});
+
+describe("a plan's repos", () => {
+  // a ticket spanning repos: a step of its own in a repo Mockingbird finds, which no workspace in the area is in yet
+  const spanning = (repo = "/code/cst-tracking") =>
+    toolPlan({
+      steps: [
+        { key: "coder", name: "Coder", agent: "codex", folder: "orchestrator", prompt: "Implement {ticket}." },
+        { key: "tracking", name: "Tracking", agent: "claude", folder: "new", repo, prompt: "Add {ticket}'s tracking." },
+      ],
+      wires: [
+        { from: ME, to: "coder", type: "handoff" },
+        { from: ME, to: "tracking", type: "handoff" },
+      ],
+    });
+  const KNOWN = ["/code/atticus-backoffice", "/code/backoffice", "/code/cst-tracking"];
+
+  it("may make a step's worktree in any repo Mockingbird finds, its area's listed first", async () => {
+    const t = setup({ knownRepos: KNOWN });
+    expect(await t.propose(spanning())).not.toHaveProperty("error");
+    const v = await t.held();
+    expect(v.problem).toBeNull();
+    expect(v.repos).toEqual(["/code/backoffice"]);
+    expect(v.otherRepos).toEqual(["/code/atticus-backoffice", "/code/cst-tracking"]);
+    const r = await t.plans.layOut(v.id, readPlanArgs(spanning()), t.at(), t.d);
+    expect(r.steps.map((s) => s.key)).toEqual(["coder", "tracking"]);
+    expect(t.asked.find((q) => q.title === "Tracking")).toMatchObject({ repoPath: "/code/cst-tracking", worktree: true, taskGroup: "4182", ticketId: "4182" });
+  });
+
+  it("refuses a repo Mockingbird doesn't find, listing the ones it may use", async () => {
+    const t = setup({ knownRepos: KNOWN });
+    const r = await t.propose(spanning("/Users/you/.ssh"));
+    expect(r.error).toMatch(/“Tracking”'s repo, "\/Users\/you\/.ssh", isn't one of its area's or a repo Mockingbird finds under its repo folders \(\/code\/backoffice, \/code\/atticus-backoffice, \/code\/cst-tracking\)/);
+    expect(await t.plans.list()).toEqual([]);
+  });
+
+  it("keeps a team room's area to the repos its workspaces are in", async () => {
+    const t = setup({ knownRepos: KNOWN, groupRooms: { "4182": "R1" } });
+    const r = await t.propose(spanning());
+    expect(r.error).toMatch(/“Tracking”'s repo, "\/code\/cst-tracking", isn't one of its area's \(\/code\/backoffice\): in a team room's area, a plan makes worktrees only in the repos its workspaces are in/);
+    await t.propose();
+    expect((await t.held()).otherRepos).toEqual([]);
+  });
+
+  it("groups the dialog's repo choices when other repos are offered", () => {
+    expect(planRepoOptions({ repos: ["/code/backoffice"], otherRepos: [] }, "#4182")).toEqual([{ value: "/code/backoffice", label: "backoffice", description: "/code/backoffice" }]);
+    expect(planRepoOptions({ repos: ["/code/backoffice"], otherRepos: ["/code/cst-tracking"] }, "#4182").map((o) => [o.label, o.group])).toEqual([
+      ["backoffice", "In #4182"],
+      ["cst-tracking", "Other repos"],
+    ]);
   });
 });
 

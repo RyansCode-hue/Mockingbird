@@ -2,6 +2,8 @@ import { randomUUID } from "crypto";
 import type { LandscapeStore } from "./landscape";
 import { MCP_SERVER, type Reply } from "./messaging";
 import { readJsonOrSetAside, writeFileAtomic } from "./fileOps";
+import { samePath } from "./handlers";
+import { expandHome } from "./store";
 import { holdsPrivateKey } from "./team/artifactStore";
 import { TICKET_TOOL } from "./ticketToolSchemas";
 import { REDACTED, redactSecrets } from "./wirePrompt";
@@ -94,6 +96,8 @@ export interface PlansOptions {
   installed(): Promise<AgentKind[]>;
   /** The models and efforts they offer, or null when that can't be read. */
   catalog(): Promise<ModelCatalog | null>;
+  /** The repos Mockingbird finds under its repo folders (Settings), as New workspace offers them. */
+  knownRepos(): string[];
   ticketTitleOf(id: string): string | null;
   /** The title of the Council whose Orchestrator session `id` is (its implementedIn), or null (W18). */
   councilOf?(id: string): string | null;
@@ -407,7 +411,8 @@ export class Plans {
     }
     const [installed, catalog] = await Promise.all([this.o.installed(), this.o.catalog()]);
     const repos = [...new Set([me, ...all.values()].filter((s) => s.id === me.id || topOfKey(s.taskGroup ?? s.ticketId ?? "") === area).flatMap((s) => (s.repoPath ? [s.repoPath] : [])))];
-    return { ctx: { me: endOf(me, null), existing, installed, catalog, repos, room: !!room, ticket: ticketOfSession(me), tickets: ticketsOfSession(me) }, area, room };
+    const otherRepos = room ? [] : [...new Set(this.o.knownRepos())].filter((r) => !repos.some((a) => samePath(expandHome(a), r)));
+    return { ctx: { me: endOf(me, null), existing, installed, catalog, repos, otherRepos, room: !!room, ticket: ticketOfSession(me), tickets: ticketsOfSession(me) }, area, room };
   }
 
   // ---- the tool ------------------------------------------------------------------------------
@@ -493,12 +498,12 @@ export class Plans {
       let view: Omit<PlanView, "problem"> | null = null;
       try {
         const { ctx, area, room } = await this.contextFor(me);
-        view = { id, held, me: ctx.me, ticketTitle, tickets, area, room, existing: { ...ctx.existing }, installed: [...ctx.installed], repos: [...ctx.repos], newer };
+        view = { id, held, me: ctx.me, ticketTitle, tickets, area, room, existing: { ...ctx.existing }, installed: [...ctx.installed], repos: [...ctx.repos], otherRepos: [...(ctx.otherRepos ?? [])], newer };
         checkPlan(held.plan, ctx);
       } catch (err) {
         if (!view) {
           // its area can't be worked out now (rooms starting): shown, and Lay out says why
-          view = { id, held, me: { id: me.id, title: visibleLine(me.title, 80), kind: "agent", agent: me.agent ?? "claude", repo: me.repoPath, branch: me.branch, ticket: ticketOfSession(me), refusal: null }, ticketTitle, tickets, area: topOfKey(me.taskGroup ?? me.ticketId ?? ""), room: null, existing: {}, installed: [], repos: [], newer };
+          view = { id, held, me: { id: me.id, title: visibleLine(me.title, 80), kind: "agent", agent: me.agent ?? "claude", repo: me.repoPath, branch: me.branch, ticket: ticketOfSession(me), refusal: null }, ticketTitle, tickets, area: topOfKey(me.taskGroup ?? me.ticketId ?? ""), room: null, existing: {}, installed: [], repos: [], otherRepos: [], newer };
         }
         problem = errText(err);
       }

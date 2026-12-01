@@ -727,6 +727,7 @@ describe("an Orchestrator's plan's item (W17)", () => {
     existing: {},
     installed: ["claude", "codex"],
     repos: ["/r"],
+    otherRepos: [],
     problem: null,
     newer: null,
     ...over,

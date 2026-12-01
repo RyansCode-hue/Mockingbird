@@ -5901,7 +5901,8 @@ Built on main 6c1436f, rebased onto f58a16f. Council's start is W18's and isn't 
   wires, prompts 8,000, names one line of 40, summary 2,000, rounds 1–5) and:
   agents installed; a model or effort only from this Mac's catalog (a plan naming
   one is refused when the catalog can't be read); a new worktree only in the
-  area's repos; no launch arguments, environment, extra folders or permission mode
+  area's repos or, outside a team room's area, any repo Mockingbird finds under
+  its repo folders (the dialog groups them; a refusal lists them); no launch arguments, environment, extra folders or permission mode
   (there are no such fields); a terminal shares an agent's tree through a worktree
   wire, has no `{ticket}`, model or effort.
 - Ends: a step key, `"me"`, or a workspace in the Orchestrator's area (its

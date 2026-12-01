@@ -9798,6 +9798,7 @@ function planView(h: (typeof heldPlans)[number]): PlanView | null {
     existing,
     installed: ["claude", "codex"],
     repos: [...new Set([me.repoPath, ...Object.values(existing).map((e) => e.repo)].filter((r): r is string => !!r))],
+    otherRepos: [],
     newer: newerAt !== null && viewingPlan === h.id ? { at: newerAt } : null,
   };
   let problem: string | null = null;

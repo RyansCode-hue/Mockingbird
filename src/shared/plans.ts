@@ -37,7 +37,10 @@ export interface PlanStep {
   agent: TemplateAgent;
   model?: string;
   effort?: string;
-  /** A new worktree's repo, one of its area's; left out, its Orchestrator's. Only with folder "new". */
+  /**
+   * A new worktree's repo: one of its area's or, outside a team room's area, any other Mockingbird finds under its repo
+   * folders (PlanContext.otherRepos); left out, its Orchestrator's. Only with folder "new".
+   */
   repo?: string;
   folder: PlanFolder;
   /**
@@ -182,6 +185,18 @@ export interface PlanEnd {
   refusal: string | null;
 }
 
+/** How many repos a refusal lists, for an agent to choose from: past it, how many more. */
+const REPOS_LISTED = 30;
+
+/** Why a plan can't make a worktree in a repo that isn't `ctx`'s, with the ones it can. */
+function repoRefusal(ctx: PlanContext): string {
+  const ok = [...ctx.repos, ...(ctx.otherRepos ?? [])];
+  const listed = ok.length ? ` (${ok.slice(0, REPOS_LISTED).join(", ")}${ok.length > REPOS_LISTED ? `, and ${ok.length - REPOS_LISTED} more` : ""})` : "";
+  return ctx.room
+    ? `isn't one of its area's${listed}: in a team room's area, a plan makes worktrees only in the repos its workspaces are in.`
+    : `isn't one of its area's or a repo Mockingbird finds under its repo folders${listed}: a plan makes worktrees only in those.`;
+}
+
 /** What a plan is checked against: its Orchestrator, its area's workspaces and repos, and this Mac's agents and models. */
 export interface PlanContext {
   me: PlanEnd;
@@ -190,8 +205,14 @@ export interface PlanContext {
   installed: readonly AgentKind[];
   /** The models and efforts this Mac's agents offer (models:catalog); null when it can't be read, when a plan can name none. */
   catalog: ModelCatalog | null;
-  /** Its area's repos: a new worktree is made only in one of these. */
+  /** Its area's repos: those its workspaces are in. */
   repos: readonly string[];
+  /**
+   * The other repos Mockingbird finds under its repo folders (Settings), which a new worktree may be made in too. None in
+   * a team room's area: its steps are room sessions, and a repo comes into the room only through a workspace made there
+   * by hand. Left out, none.
+   */
+  otherRepos?: readonly string[];
   /** Its area is a team room's: every gate asks, and its steps are room sessions. */
   room: boolean;
   /** Its Orchestrator's ticket: the one its folder's branch is on. */
@@ -345,8 +366,8 @@ export function checkPlan(p: Plan, ctx: PlanContext): PlanLayOut {
     let where: string;
     if (s.folder === "new") {
       repo = s.repo ?? ctx.me.repo;
-      if (!repo) bad(`${n} works in a worktree of its own, which needs a repo, and ${ctx.me.title} is in none: name one of its area's.`);
-      if (!ctx.repos.includes(repo!)) bad(`${n}'s repo, ${quoted(repo, 200)}, isn't one of its area's${ctx.repos.length ? ` (${ctx.repos.join(", ")})` : ""}: a plan makes worktrees only in those.`);
+      if (!repo) bad(`${n} works in a worktree of its own, which needs a repo, and ${ctx.me.title} is in none: name one with repo.`);
+      if (!ctx.repos.includes(repo!) && !ctx.otherRepos?.includes(repo!)) bad(`${n}'s repo, ${quoted(repo, 200)}, ${repoRefusal(ctx)}`);
       where = `A new worktree of ${repo!.split("/").pop()}${repo === ctx.me.repo ? `, from ${ctx.me.title}'s commit` : ""}.`;
     } else if (shares === ME) {
       repo = ctx.me.repo;
@@ -494,7 +515,9 @@ export interface PlanView {
   /** Its area's other workspaces, by id, each with why a plan can't name it. */
   existing: Record<string, PlanEnd>;
   installed: AgentKind[];
+  /** Its area's repos, then the others a step's worktree may be made in (PlanContext). */
   repos: string[];
+  otherRepos: string[];
   /** Why it can't be laid out as it stands now (the rules checked again on the sessions now), or null. */
   problem: string | null;
   /** A newer plan its Orchestrator proposed while this one was open, waiting for the dialog to close; null when none. */
