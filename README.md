@@ -506,6 +506,14 @@ agreed direction, **Later** is worth doing once the foundations settle.
 
 ### Now
 
+- **1.9.2: a ticket to a row** — released in 1.9.2. A pipeline or plan whose
+  steps are on several tickets lays out in ticket lanes: a row per ticket,
+  labelled with its number (and title when known), each step in its column by
+  handoff order, so work that waits on another ticket reads as a staircase.
+  The plan dialog's sketch draws the same lanes with step names in full and
+  context links that don't cross the steps. Laid out into an area that holds
+  other workspaces, the plan's steps go in lanes under them and nothing else
+  moves.
 - **1.9.1: plans across repos** — released in 1.9.1. An Orchestrator's plan
   can give a step a worktree in any repo Mockingbird finds under its repo
   folders, not only one its area's workspaces are in, so a ticket spanning
