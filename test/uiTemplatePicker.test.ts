@@ -347,8 +347,8 @@ describe.skipIf(!local)("an Orchestrator's plan on several tickets", () => {
 });
 
 describe.skipIf(!local)("an Orchestrator's plan laid out on two tickets", () => {
-  it("goes in stage columns in its own area, a ticket to a row, each column of two captioned", async () => {
-    const t = await audit<{ laid: { note: string | null; at: Record<string, [number, number] | null>; captions: [string | null, number][] } }>("lsPlan=pipeline&landscapePlanAudit=pipeline");
+  it("goes in stage columns in its own area, a ticket to a row, each column of two captioned and each lane by its ticket", async () => {
+    const t = await audit<{ laid: { note: string | null; at: Record<string, [number, number] | null>; captions: [string | null, number][]; lanes: [string | null, number][] } }>("lsPlan=pipeline&landscapePlanAudit=pipeline");
     expect(t.laid.note).toBe("Laid out the plan in #5115: 4 steps, Coder 5115 – CRM keys started.");
     const at = t.laid.at;
     for (const k of Object.keys(at)) expect(at[k], k).not.toBeNull();
@@ -366,5 +366,72 @@ describe.skipIf(!local)("an Orchestrator's plan laid out on two tickets", () => 
     expect(t.laid.captions.map(([text]) => text)).toEqual(["Coder", "Verifier"]);
     expect(Math.abs(t.laid.captions[0][1] - c1[0])).toBeLessThanOrEqual(8);
     expect(Math.abs(t.laid.captions[1][1] - v1[0])).toBeLessThanOrEqual(8);
+    // each lane's ticket at its left, from its top
+    expect(t.laid.lanes.map(([ticket]) => ticket)).toEqual(["5115", "5110"]);
+    expect(Math.abs(t.laid.lanes[0][1] - c1[1])).toBeLessThanOrEqual(8);
+    expect(Math.abs(t.laid.lanes[1][1] - c2[1])).toBeLessThanOrEqual(8);
+  }, 200_000);
+});
+
+describe.skipIf(!local)("an Orchestrator's plan on six tickets", () => {
+  it("draws its sketch a ticket to a row, and lays it out the same way, each lane captioned with its ticket", async () => {
+    type At = [number, number, number, number];
+    const t = await audit<{
+      sketch: { lanes: boolean | null; labels: { text: string | null; title: string; at: At }[]; boxes: Record<string, { at: At; clipped: boolean }>; width: number | null; dialog: number | null };
+      laid: { note: string | null; at: Record<string, [number, number] | null>; lanes: { text: string | null; ticket: string | null; at: [number, number] }[] };
+    }>("lsPlan=lanes&landscapePlanAudit=lanes");
+    const s = t.sketch;
+    expect(s.lanes).toBe(true);
+    // a lane a ticket, by where its first step comes: Writers stop's, in the second column, before CST on VMs'
+    expect(s.labels.map((l) => l.title)).toEqual([
+      "#5162 · Move the backoffice services to VMs",
+      "#5160 · Pathlight talks to the API over a socket",
+      "#5163 · Stop the writers while the data moves",
+      "#5159 · CST runs on the new VMs",
+      "#5161 · UAT host on a VM",
+      "#5158 · Move the data to the new database host",
+    ]);
+    const top = (k: string) => s.boxes[k].at[1];
+    const left = (k: string) => s.boxes[k].at[0];
+    const laneTops = s.labels.map((l) => l.at[1]);
+    // each step level with its lane's label, in its column; no name cut short
+    expect(["me", "pathlight", "writers", "cst", "uat", "data"].map(top)).toEqual(laneTops);
+    expect(top("prod")).toBe(top("me"));
+    expect(left("pathlight")).toBe(left("writers"));
+    expect(left("me")).toBeLessThan(left("pathlight"));
+    expect(left("uat")).toBeLessThan(left("prod"));
+    for (const [k, b] of Object.entries(s.boxes)) expect(b.clipped, k).toBe(false);
+    // the dialog is wider for it, and the sketch fits in it
+    expect(s.dialog).toBe(820);
+    expect(s.width!).toBeLessThanOrEqual(s.dialog! - 32);
+    expect(t.laid.note).toBe("Laid out the plan in #5162: 6 steps, Pathlight socket started.");
+    const at = t.laid.at;
+    for (const k of Object.keys(at)) expect(at[k], k).not.toBeNull();
+    const [orch, path, writers, cst, uat, prod, data] = ["Orchestrator", "Pathlight socket", "Writers stop", "CST on VMs", "UAT host", "Production host", "Data move"].map((k) => at[k]!);
+    // a staircase: each step a lane lower and a column right, Production host back up in the Orchestrator's lane
+    expect(prod[1]).toBe(orch[1]);
+    expect(path[0]).toBe(writers[0]);
+    for (const [a, b] of [
+      [orch, path],
+      [path, writers],
+      [writers, cst],
+      [cst, uat],
+      [uat, data],
+    ])
+      expect(b[1]).toBeGreaterThan(a[1]);
+    for (const [a, b] of [
+      [orch, path],
+      [path, cst],
+      [cst, uat],
+      [uat, prod],
+      [prod, data],
+    ])
+      expect(b[0]).toBeGreaterThan(a[0]);
+    // each lane's caption at the left of its lane, level with its top
+    expect(t.laid.lanes.map((l) => l.ticket)).toEqual(["5162", "5160", "5163", "5159", "5161", "5158"]);
+    for (const [i, p] of [orch, path, writers, cst, uat, data].entries()) {
+      expect(Math.abs(t.laid.lanes[i].at[1] - p[1]), t.laid.lanes[i].text ?? "").toBeLessThanOrEqual(8);
+      expect(t.laid.lanes[i].at[0]).toBeLessThan(orch[0]);
+    }
   }, 200_000);
 });

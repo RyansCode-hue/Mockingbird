@@ -2985,6 +2985,24 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
   padding: 0 2px 5px; pointer-events: none; user-select: none; white-space: nowrap;
   font: 500 10.5px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3);
 }
+/* a ticket lane's caption (stageCaptions' `lane`): in the room Tidy leaves left of the lane, from its top, as wide as
+   that room at any zoom; zoomed out it grows down the lane, its title cut to three lines, and zoomed out to cards
+   (where that room is a few words wide) its number alone */
+.ls-stage.lane {
+  transform: scale(var(--ls-inv, 1)); transform-origin: 0 0; box-sizing: border-box; padding: 2px 0 0;
+  width: calc(var(--lw) * 1px / var(--ls-inv, 1)); max-height: calc(var(--lh) * 1px / var(--ls-inv, 1));
+  overflow: hidden; white-space: normal; letter-spacing: 0; text-transform: none;
+}
+/* its number smaller once the room is too narrow for it at 14 px (about 3.2 em for "#5162"), so it's never cut */
+.ls-stage.lane b {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2);
+  font: 600 min(14px, calc(var(--lw) * 1px / var(--ls-inv, 1) * 0.31)) var(--ui);
+}
+.ls-stage.lane span {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+  margin-top: 2px; font: 400 12px/1.35 var(--ui); color: var(--text-3);
+}
+.ls-viewport.ls-band-cards .ls-stage.lane span { display: none; }
 .ls-area-title {
   position: absolute; left: calc(12px * var(--ls-inv, 1)); bottom: calc(100% + 6px * var(--ls-inv, 1));
   width: calc(var(--aw) * 1px / var(--ls-inv, 1) - 24px);
@@ -4252,6 +4270,15 @@ button.ls-empty-link { pointer-events: auto; }
 .tp-box.term .t { font: 400 11.5px var(--ui); }
 /* a step that runs once per ticket: drawn as a stack of them */
 .tp-box.per { box-shadow: 3px 3px 0 -1px var(--bg-pane-header), 3px 3px 0 0 var(--line-btn); }
+/* a plan on several tickets, a ticket to a row (laneSketch): its names on two lines, each lane's ticket at the left */
+.tp-sketch.lanes .tp-box { padding: 0 7px; }
+.tp-sketch.lanes .tp-box .t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 11.5px; line-height: 13px; overflow-wrap: anywhere; }
+.tp-sketch.lanes .tp-box.term .t { display: block; white-space: nowrap; }
+.tp-lane { position: absolute; left: 0; box-sizing: border-box; padding-top: 4px; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+.tp-lane b { font: 600 11.5px var(--ui); color: var(--text-2); }
+.tp-lane span { font: 400 10.5px/13px var(--ui); color: var(--text-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tp-lane-rule { stroke: var(--line-med); stroke-width: 1; }
+.tp-arrow-context { stroke: var(--teal); }
 .tp-per-line { padding-left: 13px; }
 .modal .tp-check.tp-per { color: var(--text-3); font-size: 11px; }
 .modal .tp-check.tp-per:has(input:disabled) { opacity: .7; }
@@ -4296,6 +4323,7 @@ button.ls-empty-link { pointer-events: auto; }
 .tp-foot button { padding: 5px 12px; font-size: 12px; white-space: nowrap; }
 /* ---- W17: an Orchestrator's plan in the picker (PlanPicker) ---- */
 .modal.tp-plan { width: 660px; }
+.modal.tp-plan.lanes { width: 820px; }
 /* who wrote it is read whole: "written by others" is the point of the line */
 .tp-plan .tp-head { flex-wrap: wrap; row-gap: 2px; }
 .tp-plan .tp-prov { white-space: normal; overflow: visible; text-overflow: clip; }

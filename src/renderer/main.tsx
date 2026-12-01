@@ -88,7 +88,7 @@ import { FOCUS_MAX_FONT, Landscape, LandscapeBanners, type AreaHooks, type Focus
 import { FocusPanel, isFocusTool, type FocusTool } from "./FocusPanel";
 import { useLandscape, useLandscapeMigration, type LandscapeSave } from "./useLandscape";
 import { NO_READ_NOTES, noteCleared, noteDismissed, noteFailed, type ReadNotes } from "./readNotes";
-import { viewOnlyPatch, ACCENT_NAMES, accentOf, areaAccents, automaticAccent, areaSelectionNow, areaSummary, cardShelf, cardsAfterShare, carryPlan, closedIn, closedListOf, forgetPatch, plannedIn, freeSubName, mentionTarget, newExtraId, newStackName, planJoinStack, planOpenWindow, planPlaceCard, planResizeTile, planRelayoutPipeline, shownPipeline, planTidy, planUnstackAll, pipelineOf, pipelinesIn, shortAreaName, presetFor, readProblem, tidyRefusal, renamesLeft, resolveLayout, sameScope, selectionFor, tileSize, undoOf, unstackRefusal, withoutGone, type AreaPlan, type CardView, type GoToAsk, type PipelineStage, type GroupMove, type MovesFailed, type PendingRename, type PlaceHint, type RevealAsk, type ScreenBox, type Tile, type ToolScope, type WindowView } from "./landscapeModel";
+import { viewOnlyPatch, ACCENT_NAMES, accentOf, areaAccents, automaticAccent, areaSelectionNow, areaSummary, cardShelf, cardsAfterShare, carryPlan, closedIn, closedListOf, forgetPatch, plannedIn, freeSubName, mentionTarget, newExtraId, newStackName, planJoinStack, planOpenWindow, planPlaceCard, planResizeTile, planRelayoutPipeline, shownPipeline, planLaneBlock, planTidy, planUnstackAll, pipelineOf, pipelinesIn, shortAreaName, presetFor, readProblem, tidyRefusal, renamesLeft, resolveLayout, sameScope, selectionFor, tileSize, undoOf, unstackRefusal, withoutGone, type AreaPlan, type CardView, type GoToAsk, type PipelineStage, type GroupMove, type MovesFailed, type PendingRename, type PlaceHint, type RevealAsk, type ScreenBox, type Tile, type ToolScope, type WindowView } from "./landscapeModel";
 import { wiresInOrder } from "../shared/wires";
 import { wiresNow } from "./WireLayer";
 import { droppedNote, unmovedNote } from "./wiresModel";
@@ -2836,7 +2836,8 @@ function App() {
   /**
    * Lay out (W9): template `req.template` as not-started steps and their wires in area `req.area` (made first when it
    * has none: steps not started make no area), then, once they're drawn, an area made for them tidied along its wires
-   * (planTidy). In an area that was there already they go where there's room, and nothing there moves.
+   * (planTidy). In an area that was there already they go where there's room, and nothing there moves; on several
+   * tickets, in lanes under what it holds (planLaneBlock).
    * The one act that does it, from the picker's Lay out: main checks it all again and makes everything, the area
    * included, under its lay-out lock (where it goes is worked out here). Settles with why nothing was laid out (main
    * takes back an area it made for it), or null.
@@ -2881,7 +2882,7 @@ function App() {
   /**
    * A lay-out made, until its steps and wires are drawn and tidied along them: `tidy` true when its area was made for
    * it; a set of sessions when it went in an area there already (a plan's, its Orchestrator's), tidied only if that area
-   * holds nothing but them, so nothing else there moves.
+   * holds nothing but them, so nothing else there moves; else, on several tickets, put in lanes under the rest of it.
    */
   const laidOut = useRef<{ area: string; ids: string[]; wires: string[]; said: string; tidy: boolean | ReadonlySet<string>; until: number } | null>(null);
   const [laidTick, setLaidTick] = useState(0);
@@ -2907,16 +2908,25 @@ function App() {
       return lsSay(roomy);
     }
     const only = p.tidy === true ? undefined : p.tidy;
-    const plan = planTidy(placed, layout, p.area, areaTitle, wiresInOrder(links).map(([, w]) => w), only ? { only } : {});
+    const wires = wiresInOrder(links).map(([, w]) => w);
+    const plan = planTidy(placed, layout, p.area, areaTitle, wires, only ? { only } : {});
     goToArea(p.area);
-    if ("refused" in plan) return lsSay(only ? roomy : `${p.said} Its area wasn't tidied: ${plan.refused}`);
+    if ("refused" in plan && only) {
+      // its area holds more: on several tickets, its steps go in lanes under the rest, which stays where it is
+      const block = planLaneBlock(placed, layout, p.area, new Set(p.ids), areaTitle, wires);
+      if ("refused" in block || !block.patch) return lsSay(roomy);
+      void lsSaves.save(block.patch, `laying out in ${areaTitle(p.area)}`).then((s) => lsSay("error" in s ? `${roomy} Its lanes weren't saved: ${s.error}` : `${p.said} ${block.note}`));
+      return;
+    }
+    if ("refused" in plan) return lsSay(`${p.said} Its area wasn't tidied: ${plan.refused}`);
     if (!plan.patch) return lsSay(p.said);
     void lsSaves.save(plan.patch, `tidying ${areaTitle(p.area)}`).then((s) => lsSay("error" in s ? `${p.said} Its area wasn't tidied: ${s.error}` : p.said));
   }, [laidTick, landscapeLayout]);
   /**
    * Lay out held plan `id` as its dialog shows it (W17): main reads and checks it all again, and makes it once. The steps
    * go in its Orchestrator's area, which is there already: laid out in stage columns along their wires when it holds
-   * nothing else, else where there's room, so nothing else there moves (W9's rule for an existing area).
+   * nothing else, else where there's room (on several tickets, in lanes under the rest), so nothing else there moves
+   * (W9's rule for an existing area).
    */
   const layOutPlanNow = async (id: string, shown: Plan, at: PlanShownAt): Promise<string | null> => {
     let r: IpcResult<PlanLaidOut>;

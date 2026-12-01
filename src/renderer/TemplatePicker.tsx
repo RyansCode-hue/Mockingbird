@@ -29,6 +29,7 @@ import {
 } from "../shared/pipelineTemplates";
 import { checkPlan, ME, ORCHESTRATOR_TICKETS_MAX, PLAN_MAX, planFlags, provenanceOf, type Plan, type PlanLayOut, type PlanShownAt, type PlanStep, type PlanView, type PlanWire } from "../shared/plans";
 import { agoShort } from "../shared/format";
+import { ticketLanes } from "./landscapeModel";
 import type { TicketRow } from "../shared/pipelineEdit";
 
 /**
@@ -85,6 +86,19 @@ export interface Sketch {
   h: number;
   boxes: SketchBox[];
   paths: SketchPath[];
+  /** A chain on several tickets, a ticket to a row: each lane's ticket (null: steps on none), its title, and its rows. */
+  lanes?: SketchLane[];
+}
+export interface SketchLane {
+  ticket: string | null;
+  title: string | null;
+  y: number;
+  h: number;
+}
+/** What a plan's sketch knows of its tickets: each box's (by step key; null on none) and each ticket's title. */
+export interface SketchTickets {
+  of: ReadonlyMap<string, string | null>;
+  titles: ReadonlyMap<string, string | null>;
 }
 
 /**
@@ -95,8 +109,10 @@ export interface Sketch {
  *
  * A loop's chip never sits on a step: with steps stacked in a column, one between two top-row steps goes over the
  * steps, and any other goes under all of them (under only its own two, it would run into the row below).
+ *
+ * Given `tickets` (a plan's), a chain whose agents are on two or more tickets is drawn a ticket to a row (laneSketch).
  */
-export function chainSketch(b: TemplateBody, plan: LayOutPlan, width: number): Sketch {
+export function chainSketch(b: TemplateBody, plan: LayOutPlan, width: number, tickets?: SketchTickets): Sketch {
   const agents = b.steps.filter((s) => s.agent !== "terminal");
   const col = new Map<string, number>();
   const colOf = (k: string, seen: Set<string> = new Set()): number => {
@@ -109,6 +125,12 @@ export function chainSketch(b: TemplateBody, plan: LayOutPlan, width: number): S
     return c;
   };
   for (const s of agents) colOf(s.key);
+  if (tickets) {
+    const made = new Map(b.steps.map((s, i) => [s.key, i]));
+    const ordered = [...agents].sort((x, y) => col.get(x.key)! - col.get(y.key)! || made.get(x.key)! - made.get(y.key)!);
+    const lanes = ticketLanes(ordered, (s) => tickets.of.get(s.key) ?? null, () => true);
+    if (lanes) return laneSketch(b, plan, width, col, ordered, lanes, tickets.titles);
+  }
   const cols = Math.max(1, ...agents.map((s) => col.get(s.key)! + 1));
   const bw = Math.max(64, Math.min(108, Math.floor((width - (cols - 1) * COL_GAP) / cols)));
   const rowIn = new Map<number, number>();
@@ -184,22 +206,220 @@ export function chainSketch(b: TemplateBody, plan: LayOutPlan, width: number): S
   return { w: Math.max(right, 1), h: bottom + 2, boxes, paths: paths.map((p) => (p.chip && !p.chip.text ? { ...p, chip: null } : p)) };
 }
 
-function ChainSketch({ body, plan, width }: { body: TemplateBody; plan: LayOutPlan; width: number }) {
-  const s = useMemo(() => chainSketch(body, plan, width), [body, plan, width]);
+/** How wide a plan on several tickets draws its sketch, whose lanes need the room: its dialog is wider for it. */
+const LANES_SKETCH_W = 780;
+/** A lanes sketch's label column at the left, its gap to the first column included. */
+const LANE_LABEL_W = 96;
+const LANE_COL_GAP = 22;
+/** A step's box in lanes: room for its name on two lines over its agent. */
+const LANE_BOX_H = 46;
+const LANE_GAP = 12;
+const STACK_GAP = 8;
+const TERM_GAP = 6;
+/** Where a context link meets a box's side, as a share of its height: clear of the handoffs, which meet it at the middle. */
+const CONTEXT_AT = 0.74;
+
+/** A chip's room as the sketch reckons it: about 6 px a character at 10.5 px, its padding, 16 high. */
+const chipRoom = (x: number, y: number, text: string) => {
+  const w = text.length * 6 + 14;
+  return { l: x - w / 2, r: x + w / 2, t: y, b: y + 16 };
+};
+
+/**
+ * A chain on several tickets drawn small (chainSketch with a plan's tickets), `width` wide: a lane a ticket, in
+ * `lanes`' order (ticketLanes: by column, then as made, so its Orchestrator's ticket leads), its label at the left; each
+ * step in its column (the longest path of handoffs into it) in its ticket's lane, so the columns line up across the
+ * lanes and a handoff to the next ticket reads as a stair. Two of a lane in one column stack in it, each terminal right
+ * under its agent. A step's name has two lines.
+ *
+ * A loop within a lane goes under it, in room it leaves; one between lanes under them all. A context link runs across
+ * and then into its step's top or bottom, or down or up and then into its side under the middle, whichever crosses
+ * fewer steps: never onto the point a handoff arrives at. A chip never sits on a step.
+ */
+function laneSketch(
+  b: TemplateBody,
+  plan: LayOutPlan,
+  width: number,
+  col: ReadonlyMap<string, number>,
+  ordered: readonly TemplateStep[],
+  lanes: { tickets: (string | null)[]; laneOf: Map<TemplateStep, number> },
+  titles: ReadonlyMap<string, string | null>
+): Sketch {
+  const cols = Math.max(1, ...ordered.map((s) => col.get(s.key)! + 1));
+  const bw = Math.max(72, Math.min(140, Math.floor((width - LANE_LABEL_W - (cols - 1) * LANE_COL_GAP) / cols)));
+  const sameAs = (k: string) => (b.steps.find((s) => s.key === k)?.folder as { sameAs?: string } | undefined)?.sameAs;
+  const laneOf = new Map(ordered.map((s) => [s.key, lanes.laneOf.get(s)!]));
+  const colAt = (k: string) => col.get(k) ?? col.get(sameAs(k) ?? "") ?? 0;
+  const isLoop = (w: TemplateWire) => w.type === "feedback" || (w.type === "handoff" && colAt(w.to) <= colAt(w.from));
+  const laneAt = (k: string) => laneOf.get(k) ?? laneOf.get(sameAs(k) ?? "");
+  const inLane = (w: TemplateWire) => laneAt(w.from) !== undefined && laneAt(w.from) === laneAt(w.to);
+  const loopsIn = new Set(b.wires.filter((w) => isLoop(w) && inLane(w)).map((w) => laneAt(w.from)!));
+  const loopsAcross = b.wires.some((w) => isLoop(w) && !inLane(w));
+  const xOf = (c: number) => LANE_LABEL_W + c * (bw + LANE_COL_GAP);
+  const boxes: SketchBox[] = [];
+  const at = new Map<string, SketchBox>();
+  const add = (box: SketchBox) => {
+    boxes.push(box);
+    at.set(box.key, box);
+  };
+  const terminal = (s: TemplateStep, x: number, y: number): SketchBox => ({ key: s.key, name: s.name, sub: "terminal", x, y, w: Math.round(bw * 0.86), h: TERM_H, terminal: true, perTicket: !!s.perTicket });
+  const out: SketchLane[] = [];
+  const bottomOf: number[] = [];
+  let y = 2;
+  lanes.tickets.forEach((ticket, i) => {
+    let below = y;
+    for (let c = 0; c < cols; c++) {
+      let cy = y;
+      for (const s of ordered.filter((x) => laneOf.get(x.key) === i && col.get(x.key) === c)) {
+        add({ key: s.key, name: s.name, sub: s.perTicket ? `${s.agent} · per ticket` : s.agent, x: xOf(c), y: cy, w: bw, h: LANE_BOX_H, terminal: false, perTicket: !!s.perTicket });
+        cy += LANE_BOX_H;
+        for (const t of b.steps.filter((x) => x.agent === "terminal" && sameAs(x.key) === s.key)) {
+          add(terminal(t, xOf(c), cy + TERM_GAP));
+          cy += TERM_GAP + TERM_H;
+        }
+        below = Math.max(below, cy);
+        cy += STACK_GAP;
+      }
+    }
+    bottomOf[i] = below;
+    out.push({ ticket, title: ticket ? (titles.get(ticket) ?? null) : null, y, h: below - y });
+    y = below + (loopsIn.has(i) ? LOOP_ROOM : 0) + LANE_GAP;
+  });
+  // a terminal on no agent's tree in the plan: under them all, at the left
+  let tx = LANE_LABEL_W;
+  for (const t of b.steps.filter((x) => x.agent === "terminal" && !at.has(x.key))) {
+    add(terminal(t, tx, y));
+    tx += bw + LANE_COL_GAP;
+  }
+  const lanesBottom = Math.max(y - LANE_GAP, ...boxes.map((x) => x.y + x.h));
+  const across = (p: { x1: number; y1: number; x2: number; y2: number }, skip: readonly SketchBox[]) =>
+    boxes.filter((x) => !skip.includes(x) && Math.max(p.x1, p.x2) > x.x && Math.min(p.x1, p.x2) < x.x + x.w && Math.max(p.y1, p.y2) > x.y && Math.min(p.y1, p.y2) < x.y + x.h).length;
+  const chips: NonNullable<SketchPath["chip"]>[] = [];
+  /** An automatic chip on a handoff, at its gap's middle, as near `want` as it's clear of every step and chip placed. */
+  const chipNear = (x: number, want: number, text: string): NonNullable<SketchPath["chip"]> => {
+    const clear = (cy: number) => {
+      const c = chipRoom(x, cy, text);
+      const on = (r: { l: number; r: number; t: number; b: number }) => c.l < r.r && c.r > r.l && c.t < r.b && c.b > r.t;
+      return cy >= 0 && !boxes.some((k) => on({ l: k.x, r: k.x + k.w, t: k.y, b: k.y + k.h })) && !chips.some((o) => on(chipRoom(o.x, o.y, o.text)));
+    };
+    for (let d = 0; d < 400; d += 2) for (const cy of [want - 8 + d, want - 8 - d]) if (clear(cy)) return { x, y: cy, text, tone: "amber" };
+    return { x, y: lanesBottom + (loopsAcross ? LOOP_ROOM : 0) + 4, text, tone: "amber" };
+  };
+  const paths: SketchPath[] = [];
+  /** Handoffs' automatic chips, placed once every loop's chip is: theirs have the room under the lanes. */
+  const later: { path: SketchPath; x: number; want: number }[] = [];
+  b.wires.forEach((w, i) => {
+    const a = at.get(w.from);
+    const z = at.get(w.to);
+    if (!a || !z) return;
+    const automatic = plan.wires[i]?.gate === "automatic";
+    if (w.type === "worktree") {
+      paths.push({ d: `M${a.x + 18} ${a.y + a.h} V ${z.y}`, kind: "worktree", chip: null });
+      return;
+    }
+    if (isLoop(w)) {
+      const ax = a.x + a.w / 2;
+      const zx = z.x + z.w / 2;
+      const text = automatic ? "automatic" : w.type === "feedback" ? `↺ ${w.rounds ?? 3} rounds` : "";
+      const floor = inLane(w) ? bottomOf[laneAt(w.from)!] : lanesBottom;
+      const chip = text ? { x: (ax + zx) / 2, y: floor + 16, text, tone: automatic ? ("amber" as const) : ("plain" as const) } : null;
+      if (chip) chips.push(chip);
+      paths.push({ d: `M${ax} ${a.y + a.h} C ${ax} ${floor + 32}, ${zx} ${floor + 32}, ${zx} ${z.y + z.h + 2}`, kind: w.type === "feedback" ? "feedback" : "handoff", chip });
+      return;
+    }
+    if (w.type !== "context") {
+      const x1 = a.x + a.w;
+      const y1 = a.y + a.h / 2;
+      const x2 = z.x - 2;
+      const y2 = z.y + z.h / 2;
+      const mid = (x1 + x2) / 2;
+      const path: SketchPath = { d: `M${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`, kind: "handoff", chip: null };
+      if (automatic) later.push({ path, x: mid, want: (y1 + y2) / 2 });
+      paths.push(path);
+      return;
+    }
+    paths.push({ d: contextRoute(a, z, (p) => across(p, [a, z])), kind: "context", chip: null });
+  });
+  for (const c of later) {
+    c.path.chip = chipNear(c.x, c.want, "automatic");
+    chips.push(c.path.chip);
+  }
+  const chipsBottom = Math.max(0, ...chips.map((c) => c.y + 16));
+  const right = Math.max(...boxes.map((x) => x.x + x.w));
+  return { w: Math.max(right, 1), h: Math.max(lanesBottom + (loopsAcross ? LOOP_ROOM : 0), chipsBottom) + 2, boxes, paths, lanes: out };
+}
+
+/**
+ * A context link from box `a` to box `z` in a lanes sketch: from `a`'s right side under its middle, across to over (or
+ * under) `z` and into its top (or bottom); or from `a`'s bottom (or top) down (or up) to level with `z`'s side under its
+ * middle and into it; whichever runs across fewer other steps (`crossing` counts them for a straight run), the first
+ * on a tie. On one row, side to side under the middle. Never onto the middle of `z`'s left side, where a handoff ends.
+ */
+function contextRoute(a: SketchBox, z: SketchBox, crossing: (p: { x1: number; y1: number; x2: number; y2: number }) => number): string {
+  const r = 6;
+  const ax = a.x + a.w / 2;
+  const zx = z.x + z.w / 2;
+  const sy = a.y + a.h * CONTEXT_AT;
+  const ty = z.y + z.h * CONTEXT_AT;
+  const dy = z.y + z.h / 2 - (a.y + a.h / 2);
+  if (Math.abs(dy) < 1 && z.x > a.x + a.w) {
+    const mid = (a.x + a.w + z.x) / 2;
+    return `M${a.x + a.w} ${sy} C ${mid} ${sy}, ${mid} ${ty}, ${z.x - 2} ${ty}`;
+  }
+  const down = dy > 0;
+  const edge = down ? z.y - 2 : z.y + z.h + 2;
+  const turn = (v: number) => (down ? v + r : v - r);
+  const ways: { d: string; cost: number }[] = [];
+  if (zx > a.x + a.w + r) {
+    ways.push({ d: `M${a.x + a.w} ${sy} H ${zx - r} Q ${zx} ${sy}, ${zx} ${turn(sy)} V ${edge}`, cost: crossing({ x1: a.x + a.w, y1: sy, x2: zx, y2: sy }) + crossing({ x1: zx, y1: sy, x2: zx, y2: edge }) });
+  }
+  const from = down ? a.y + a.h : a.y;
+  if (z.x - 2 > ax + r) {
+    const back = down ? ty - r : ty + r;
+    ways.push({ d: `M${ax} ${from} V ${back} Q ${ax} ${ty}, ${ax + r} ${ty} H ${z.x - 2}`, cost: crossing({ x1: ax, y1: from, x2: ax, y2: ty }) + crossing({ x1: ax, y1: ty, x2: z.x, y2: ty }) });
+  }
+  const best = ways.reduce<{ d: string; cost: number } | null>((m, w) => (!m || w.cost < m.cost ? w : m), null);
+  if (best) return best.d;
+  // `z` is left of `a`: out of `a`'s side and round into `z`'s top (or bottom)
+  return `M${a.x + a.w} ${sy} C ${a.x + a.w + 40} ${sy}, ${zx} ${down ? edge - 40 : edge + 40}, ${zx} ${edge}`;
+}
+
+function ChainSketch({ body, plan, width, tickets }: { body: TemplateBody; plan: LayOutPlan; width: number; tickets?: SketchTickets }) {
+  const s = useMemo(() => chainSketch(body, plan, width, tickets), [body, plan, width, tickets]);
   return (
-    <div className="tp-sketch" style={{ height: s.h, width: s.w }} aria-label="The chain, drawn small" role="img">
+    <div className={`tp-sketch${s.lanes ? " lanes" : ""}`} style={{ height: s.h, width: s.w }} aria-label={s.lanes ? "The chain, drawn small, a ticket to a row" : "The chain, drawn small"} role="img">
       <svg width={s.w} height={s.h} aria-hidden="true">
         <defs>
           <marker id="tp-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M2 1L8 5L2 9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </marker>
+          <marker id="tp-arrow-context" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path className="tp-arrow-context" d="M2 1L8 5L2 9" fill="none" strokeWidth="1.5" strokeLinecap="round" />
+          </marker>
         </defs>
+        {s.lanes?.slice(1).map((l) => <line key={l.y} className="tp-lane-rule" x1={0} x2={s.w} y1={l.y - LANE_GAP / 2} y2={l.y - LANE_GAP / 2} />)}
         {s.paths.map((p, i) => (
-          <path key={i} className={`tp-w tp-w-${p.kind}`} d={p.d} fill="none" markerEnd={p.kind === "worktree" || p.kind === "context" ? undefined : "url(#tp-arrow)"} />
+          <path
+            key={i}
+            className={`tp-w tp-w-${p.kind}`}
+            d={p.d}
+            fill="none"
+            // in lanes a context link can arrive from above or below, so it shows which way it reads
+            markerEnd={p.kind === "worktree" ? undefined : p.kind === "context" ? (s.lanes ? "url(#tp-arrow-context)" : undefined) : "url(#tp-arrow)"}
+          />
         ))}
       </svg>
+      {s.lanes?.map((l) => {
+        const said = l.ticket ? `#${l.ticket}${l.title ? ` · ${l.title}` : ""}` : "No ticket";
+        return (
+          <div key={l.y} className="tp-lane" data-lane={l.ticket ?? ""} title={said} style={{ top: l.y, height: l.h, width: LANE_LABEL_W - 12 }}>
+            <b>{l.ticket ? `#${l.ticket}` : "No ticket"}</b>
+            {l.title && <span>{l.title}</span>}
+          </div>
+        );
+      })}
       {s.boxes.map((b) => (
-        <div key={b.key} className={`tp-box${b.terminal ? " term" : ""}${b.perTicket ? " per" : ""}`} data-step={b.key} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
+        <div key={b.key} className={`tp-box${b.terminal ? " term" : ""}${b.perTicket ? " per" : ""}`} data-step={b.key} title={s.lanes ? b.name : undefined} style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
           <span className="t">{b.name}</span>
           {!b.terminal && <span className="s">{b.sub}</span>}
         </div>
@@ -1204,9 +1424,10 @@ const existingKey = (i: number) => `x${i}`;
 
 /**
  * Plan `p` as the chain sketch draws a template: its Orchestrator and the workspaces it wires to as boxes of their own
- * beside its steps, each wire's gate as it's laid out (`layout`, or as written while the plan can't be checked).
+ * beside its steps, each wire's gate as it's laid out (`layout`, or as written while the plan can't be checked). Each
+ * box's ticket, for its lanes: a step's own, else its Orchestrator's; a workspace there already its own.
  */
-function planSketch(p: Plan, v: PlanView, layout: PlanLayOut | null): { body: TemplateBody; plan: LayOutPlan } {
+function planSketch(p: Plan, v: PlanView, layout: PlanLayOut | null): { body: TemplateBody; plan: LayOutPlan; tickets: SketchTickets } {
   const named = [...new Set(p.wires.flatMap((w) => [w.from, w.to]).filter((e) => Object.hasOwn(v.existing, e)))];
   const keyOf = (e: string) => (e === ME ? ME_KEY : named.includes(e) ? existingKey(named.indexOf(e)) : e);
   const steps: TemplateStep[] = [
@@ -1215,7 +1436,11 @@ function planSketch(p: Plan, v: PlanView, layout: PlanLayOut | null): { body: Te
     ...p.steps.map((s): TemplateStep => ({ key: s.key, name: s.name, agent: s.agent, folder: s.folder === "orchestrator" ? { sameAs: ME_KEY } : s.folder, prompt: s.prompt })),
   ];
   const wires: TemplateWire[] = p.wires.map((w) => ({ ...w, from: keyOf(w.from), to: keyOf(w.to) }));
+  const mine = v.held.ticket ?? v.me.ticket;
+  const of = new Map<string, string | null>([[ME_KEY, mine], ...named.map((e, i): [string, string | null] => [existingKey(i), v.existing[e].ticket]), ...p.steps.map((s): [string, string | null] => [s.key, s.ticket ?? mine])]);
+  const titles = new Map<string, string | null>([...(mine ? [[mine, v.ticketTitle] as [string, string | null]] : []), ...v.tickets.map((t): [string, string | null] => [t.id, t.title])]);
   return {
+    tickets: { of, titles },
     body: { startFirst: true, steps, wires },
     plan: {
       steps: steps.map((s) => ({ step: s, starts: false, terminal: s.agent === "terminal" ? { laid: true, why: "" } : null })),
@@ -1349,7 +1574,7 @@ export function PlanPicker({ view, gone, newer, dismissing, areaTitle, onLayOut,
   const held = heldOff("settle");
   return (
     <Modal
-      className="modal tp tp-plan"
+      className={`modal tp tp-plan${several ? " lanes" : ""}`}
       onClose={onClose}
       closeOnBackdrop={!held}
       handsBack={notToTerminal(home)}
@@ -1421,7 +1646,7 @@ export function PlanPicker({ view, gone, newer, dismissing, areaTitle, onLayOut,
         </div>
       ))}
       <div className="tp-steps solo">
-        <ChainSketch body={sketch.body} plan={sketch.plan} width={560} />
+        <ChainSketch body={sketch.body} plan={sketch.plan} tickets={sketch.tickets} width={several ? LANES_SKETCH_W : 560} />
         <CatalogNote read={modelRead} />
         {body.steps.map((s, i) => {
           const p = layout?.steps[i] ?? null;

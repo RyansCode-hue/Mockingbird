@@ -334,10 +334,18 @@ async function dragAudit(env: Env, out: Record<string, unknown>): Promise<void> 
   });
   out.escCalls = since(env, mark, "wiresRepoint");
   out.faintAfter = !!document.querySelector(".ls-wires g.ls-wire.moving");
-  // dropped on nothing: nothing moves
-  const empty = vp.getBoundingClientRect();
+  // dropped on nothing: nothing moves. Nothing is the canvas clear of every card, from the view's lower right
+  const empty = (() => {
+    const r = vp.getBoundingClientRect();
+    for (let y = r.bottom - 200; y > r.top + 40; y -= 24)
+      for (let x = r.right - 30; x > r.left + 30; x -= 24) {
+        const el = document.elementFromPoint(x, y);
+        if (el && (el === vp || el.closest(".ls-world")) && !el.closest(".ls-node, .ls-ghost, .ls-window, .ls-acard")) return { x, y };
+      }
+    throw new Error("the view has no canvas clear of the cards to drop on");
+  })();
   mark = env.calls.length;
-  await drag({ x: empty.right - 30, y: empty.bottom - 200 });
+  await drag(empty);
   out.nothingCalls = since(env, mark, "wiresRepoint");
   // dropped on another step: the wire moves there, with Undo
   mark = env.calls.length;

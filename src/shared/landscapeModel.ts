@@ -8,7 +8,7 @@
  * window's gestures use (docs/assistant.md → Plumbing), and refuses what they
  * refuse. The window imports it through renderer/landscapeModel.ts.
  */
-import { isWorkItemId, splitGroupKey, type SessionInfo } from "./types";
+import { isWorkItemId, splitGroupKey, ticketOfSession, type SessionInfo } from "./types";
 import { areaShelf } from "./areaArtifacts";
 import { isRemotePaneId } from "./team/livePanes";
 import type { Wire } from "./wires";
@@ -2338,13 +2338,25 @@ export const WIRED_COLUMN_GAP = 112;
  */
 export const STAGE_CAPTION_H = 24;
 
-/** A column caption over a chain Tidy laid out along its wires: the word its workspaces' names share, placed over them. */
+/**
+ * The room Tidy leaves left of a chain laid out a ticket to a row (placeLanes), for each lane's caption: its ticket's
+ * number and title, from the lane's top down. A caption keeps its size on screen, so zoomed out it grows down the
+ * lane, never sideways onto its cards.
+ */
+export const LANE_CAPTION_W = 320;
+
+/**
+ * A caption over a chain Tidy laid out along its wires: a column's (the word its workspaces' names share, placed over
+ * them), or, with `lane`, a ticket lane's, in the room left of the lane from its top: `text` its ticket ("#5160", "No
+ * ticket" for the lane of those on none), `w` and `lane.h` the room it has.
+ */
 export interface StageCaption {
   area: string;
   x: number;
   y: number;
   w: number;
   text: string;
+  lane?: { ticket: string | null; h: number };
 }
 
 /** The first word every one of `tiles`' names starts with ("Coder 5152 – …", "Coder 5153 – …": Coder), or null. */
@@ -2361,14 +2373,21 @@ const fans = (band: readonly Tile[][]) => band.length > 1 && band.some((column) 
  * The captions over each fanning chain laid out in columns along `wires` (Tidy, or a plan laid out): a chain whose
  * columns still line up, each at one left edge and left of the next, gets the word each column of two or more
  * workspaces' names share over it. A chain moved out of its columns gets none, as does a column whose names share no
- * first word.
+ * first word. A chain on several tickets laid out a ticket to a row has its captions as laneCaptions says.
  */
-export function stageCaptions(layout: Pick<ResolvedLayout, "areas" | "tiles" | "ghosts">, wires: readonly TidyWire[]): StageCaption[] {
+export function stageCaptions(layout: Pick<ResolvedLayout, "areas" | "tiles" | "ghosts"> & Partial<Pick<ResolvedLayout, "windows" | "cards">>, wires: readonly TidyWire[]): StageCaption[] {
   const out: StageCaption[] = [];
   for (const a of layout.areas) {
     if (a.rect.collapsed) continue;
     const tiles = [...layout.tiles, ...layout.ghosts].filter((t) => t.area === a.key && !t.hidden).sort((x, y) => madeAt(x) - madeAt(y) || x.rect.y - y.rect.y || x.rect.x - y.rect.x);
-    for (const band of alongWires(tiles, wires)?.bands ?? []) {
+    const along = alongWires(tiles, wires);
+    for (const [b, band] of (along?.bands ?? []).entries()) {
+      const lanes = along!.lanes[b];
+      if (lanes) {
+        const taken = [...tiles.map((t) => t.rect), ...(layout.windows ?? []).filter((w) => w.area === a.key && !w.hidden).map((w) => w.rect), ...(layout.cards ?? []).filter((c) => c.card.area === a.key && !c.hidden).map((c) => c.rect)];
+        out.push(...laneCaptions(a, band, lanes, along!.under, taken));
+        continue;
+      }
       const columns = band.filter((c) => c?.length);
       if (!fans(columns)) continue;
       const lined = columns.every((c, i) => c.every((t) => Math.abs(t.rect.x - c[0].rect.x) < 1) && (i === 0 || c[0].rect.x > Math.max(...columns[i - 1].map((t) => t.rect.x + t.rect.w))));
@@ -2383,6 +2402,67 @@ export function stageCaptions(layout: Pick<ResolvedLayout, "areas" | "tiles" | "
   return out;
 }
 
+/**
+ * The captions of a chain on several tickets (`band`, its `lanes`) in area `a`, while it lies a ticket to a row as
+ * placeLanes puts it: each lane's ticket in the room left of the lane, from its top, where nothing the area holds
+ * (`taken`) is; and over the top lane, the word each column of two or more shares (stageWord). Its rows and columns are
+ * read under the first cut from the top that no tile straddles and under which its tiles line up: each lane's columns
+ * starting level, below the lane before it, each column at one left edge and right of the one before it. What's over
+ * that cut, only in columns left of the lanes' first, isn't of the lanes: an Orchestrator left where it was when its
+ * plan went in lanes under what its area held. None while nothing lines up.
+ */
+function laneCaptions(a: AreaView, band: readonly Tile[][], lanes: readonly TicketLane[], under: ReadonlyMap<Tile, Tile[]>, taken: readonly Rect[]): StageCaption[] {
+  const all = band.flatMap((c) => c ?? []);
+  const laneOf = new Map<Tile, number>();
+  lanes.forEach((lane, i) => lane.columns.forEach((c) => c?.forEach((t) => laneOf.set(t, i))));
+  const colOf = new Map<Tile, number>();
+  band.forEach((c, j) => c?.forEach((t) => colOf.set(t, j)));
+  const blockOf = (t: Tile) => [t, ...(under.get(t) ?? [])].map((u) => u.rect);
+  const bottomOf = (t: Tile) => Math.max(...blockOf(t).map((r) => r.y + r.h));
+  const rightOf = (t: Tile) => Math.max(...blockOf(t).map((r) => r.x + r.w));
+  const level = (p: number, q: number) => Math.abs(p - q) < 1;
+  for (const cut of [...new Set(all.map((t) => t.rect.y))].sort((p, q) => p - q)) {
+    if (all.some((t) => t.rect.y < cut && bottomOf(t) > cut)) continue;
+    const grid = all.filter((t) => t.rect.y >= cut);
+    // what's over the cut is what the lanes start after: only in columns left of theirs
+    const first = Math.min(...grid.map((t) => colOf.get(t)!));
+    if (all.some((t) => t.rect.y < cut && colOf.get(t)! >= first)) continue;
+    const rows = [...new Set(grid.map((t) => laneOf.get(t)!))].sort((p, q) => p - q).map((i) => {
+      const tiles = grid.filter((t) => laneOf.get(t) === i);
+      return { i, tiles, top: Math.min(...tiles.map((t) => t.rect.y)), bottom: Math.max(...tiles.map(bottomOf)) };
+    });
+    // a lower cut only leaves fewer
+    if (rows.length < 2) return [];
+    const cols = [...new Set(grid.map((t) => colOf.get(t)!))].sort((p, q) => p - q).map((j) => grid.filter((t) => colOf.get(t) === j));
+    const colsLined = cols.every((c, j) => c.every((t) => level(t.rect.x, c[0].rect.x)) && (j === 0 || c[0].rect.x > Math.max(...cols[j - 1].map(rightOf))));
+    const rowsLined = rows.every(
+      (r, k) =>
+        (k === 0 || r.top >= rows[k - 1].bottom) &&
+        cols.every((c) => {
+          const mine = c.filter((t) => laneOf.get(t) === r.i);
+          return !mine.length || level(Math.min(...mine.map((t) => t.rect.y)), r.top);
+        })
+    );
+    if (!colsLined || !rowsLined) continue;
+    const left = cols[0][0].rect.x;
+    const out: StageCaption[] = [];
+    if (fans(cols)) {
+      for (const c of cols.filter((x) => x.length > 1)) {
+        const text = stageWord(c);
+        if (text) out.push({ area: a.key, x: c[0].rect.x, y: rows[0].top - STAGE_CAPTION_H, w: Math.max(...c.map((t) => t.rect.w)), text });
+      }
+    }
+    for (const r of rows) {
+      const room = { x: left - LANE_CAPTION_W, y: r.top, w: LANE_CAPTION_W - GAP, h: r.bottom - r.top };
+      if (room.x < a.rect.x || taken.some((o) => overlaps(room, o))) continue;
+      const ticket = lanes[r.i].ticket;
+      out.push({ area: a.key, x: room.x, y: room.y, w: room.w, text: ticket ? `#${ticket}` : "No ticket", lane: { ticket, h: room.h } });
+    }
+    return out;
+  }
+  return [];
+}
+
 /** Something Tidy places: a workspace, a ghost, a tool window or a card, and how its place is set in a patch. */
 type TidyItem = { key: string; rect: Rect; move: (p: FullPatch, r: Rect) => void };
 
@@ -2390,26 +2470,27 @@ type TidyItem = { key: string; rect: Rect; move: (p: FullPatch, r: Rect) => void
  * Chains laid out along their wires (alongWires' `bands`) from (`left`, `top`) down: each chain's columns left to right
  * WIRED_COLUMN_GAP apart, one chain under another, a chain that fans out leaving room over its columns for their
  * captions; in a column a workspace, the terminals sharing its worktree, then their tool windows (`windowsOf`, by tile
- * key). Each is put where it goes with `place`. Answers the y under them all.
+ * key). A chain on several tickets goes a ticket to a row (placeLanes). Each is put where it goes with `place`.
+ * Answers the y under them all.
  */
-function placeBands(
-  along: NonNullable<ReturnType<typeof alongWires>>,
-  windowsOf: ReadonlyMap<string, TidyItem[]>,
-  itemOf: (t: Tile) => TidyItem,
-  place: (it: TidyItem, x: number, y: number) => void,
-  left: number,
-  top: number
-): number {
+function placeBands(along: Along, windowsOf: ReadonlyMap<string, TidyItem[]>, itemOf: (t: Tile) => TidyItem, place: (it: TidyItem, x: number, y: number) => void, left: number, top: number): number {
+  const stackOf = (column: readonly Tile[]) =>
+    column.flatMap((t) => {
+      const block = [t, ...(along.under.get(t) ?? [])];
+      return [...block.map(itemOf), ...block.flatMap((u) => windowsOf.get(u.key) ?? [])];
+    });
   let y = top;
-  for (const band of along.bands) {
+  for (const [b, band] of along.bands.entries()) {
     if (fans(band.filter(Boolean))) y = snapUp(y + STAGE_CAPTION_H);
+    const lanes = along.lanes[b];
+    if (lanes) {
+      y = placeLanes(band, lanes, stackOf, place, left, y);
+      continue;
+    }
     let x = left;
     let below = y;
     for (const column of band) {
-      const stacked = column.flatMap((t) => {
-        const block = [t, ...(along.under.get(t) ?? [])];
-        return [...block.map(itemOf), ...block.flatMap((u) => windowsOf.get(u.key) ?? [])];
-      });
+      const stacked = stackOf(column);
       let cy = y;
       for (const it of stacked) {
         place(it, x, cy);
@@ -2419,6 +2500,35 @@ function placeBands(
       // every column after the first has a handoff in from the one before it (the longest path)
       x = snapUp(x + Math.max(...stacked.map((it) => it.rect.w)) + WIRED_COLUMN_GAP);
     }
+    y = below;
+  }
+  return y;
+}
+
+/**
+ * A chain on several tickets placed a ticket to a row (placeBands' `lanes`), from (`left`, `top`): its lane captions'
+ * room (LANE_CAPTION_W) at the left, then each column as wide as its widest stack in any lane, so the columns line up
+ * across the lanes; each lane under the one before it, GAP apart, as tall as its tallest stack. Answers the y under it.
+ */
+function placeLanes(band: readonly Tile[][], lanes: readonly TicketLane[], stackOf: (column: readonly Tile[]) => TidyItem[], place: (it: TidyItem, x: number, y: number) => void, left: number, top: number): number {
+  const xs: number[] = [];
+  let x = snapUp(left + LANE_CAPTION_W);
+  band.forEach((_column, c) => {
+    xs[c] = x;
+    const ws = lanes.flatMap((lane) => stackOf(lane.columns[c] ?? []).map((it) => it.rect.w));
+    if (ws.length) x = snapUp(x + Math.max(...ws) + WIRED_COLUMN_GAP);
+  });
+  let y = top;
+  for (const lane of lanes) {
+    let below = y;
+    lane.columns.forEach((column, c) => {
+      let cy = y;
+      for (const it of stackOf(column ?? [])) {
+        place(it, xs[c], cy);
+        cy = snapUp(cy + it.rect.h + GAP);
+      }
+      below = Math.max(below, cy);
+    });
     y = below;
   }
   return y;
@@ -2535,7 +2645,8 @@ export function pipelineStageTiles(layout: Pick<ResolvedLayout, "tiles" | "ghost
 /**
  * Re-lay out the pipeline `key` is part of (pipelineOf) in stage columns along its wires, as Tidy lays a chain out
  * (alongWires, placeBands), at any time: only its workspaces and ghosts and their tool windows move, anchored at the
- * pipeline's top-left as it lies now (its first stage's), with room over fanning columns for their captions. What else
+ * pipeline's top-left as it lies now (its first stage's), with room over fanning columns for their captions (on several
+ * tickets, a ticket to a row, its lane captions' room left of its first stage). What else
  * is in the area stays where it is unless the new block lands on it; then it's pushed aside as a drag pushes what's in
  * its way (pushFrom), and the area grows to hold it all. Refused while the area is locked or collapsed, or when `key`
  * isn't wired to anything in it. `undoOfPlan(l, plan)` puts every place back.
@@ -2569,7 +2680,8 @@ export function planRelayoutPipeline(l: Landscape, layout: ResolvedLayout, key: 
   }
   const itemOf = (t: Tile): TidyItem => ({ key: t.key, rect: t.rect, move: (p, r) => (t.stack ? put(p.stacks, t.stack, { active: own(p.stacks, t.stack)?.active ?? t.front.id, placement: r }) : put(p.workspaces, t.front.id, r)) });
   const fanning = along.bands.some((band) => fans(band.filter(Boolean)));
-  const left = snapUp(Math.max(area.rect.x + AREA_PAD, Math.min(...pipe.tiles.map((t) => t.rect.x))));
+  // on several tickets, its lane captions' room is left of its first column
+  const left = snapUp(Math.max(area.rect.x + AREA_PAD, Math.min(...pipe.tiles.map((t) => t.rect.x)) - (along.lanes.some(Boolean) ? LANE_CAPTION_W : 0)));
   const tilesTop = snapUp(Math.max(area.rect.y + AREA_HEADER + (fanning ? STAGE_CAPTION_H : 0), Math.min(...pipe.tiles.map((t) => t.rect.y))));
   const p = emptyPatch();
   const placed: Rect[] = [];
@@ -2633,8 +2745,11 @@ export function stageGaps(layout: Pick<ResolvedLayout, "areas" | "tiles" | "ghos
  * columns are layers by the longest path of handoffs into each. A feedback or context wire joins but never orders, and
  * a handoff that would close a loop of handoffs is passed over. In a column, a tile goes by the highest of the
  * tiles handing off to it, then as it was made. `wired` is every tile placed so, terminals included.
+ *
+ * A chain whose agents work on two or more tickets (ticketLanes) has `lanes`, a ticket to a row: its columns as they
+ * are, each tile also in its ticket's lane, and a column's tiles by their lanes first.
  */
-function alongWires(tiles: readonly Tile[], wires: readonly TidyWire[]): { bands: Tile[][][]; under: Map<Tile, Tile[]>; wired: Set<Tile> } | null {
+function alongWires(tiles: readonly Tile[], wires: readonly TidyWire[]): Along | null {
   const tileOf = new Map<string, Tile>();
   for (const t of tiles) for (const s of [...t.members, ...(t.closed ?? [])]) tileOf.set(s.id, t);
   const inside = wires.flatMap((w) => {
@@ -2696,14 +2811,56 @@ function alongWires(tiles: readonly Tile[], wires: readonly TidyWire[]): { bands
     const from = into.get(t);
     return from ? Math.min(...from.map((u) => row.get(u)!)) : 0;
   };
+  const lanes: (TicketLane[] | null)[] = [];
   for (const columns of chains.values()) {
+    // each column is in the order its tiles were made here, so flat they're by column, then as made
+    const ticketed = ticketLanes(columns.flat(), tileTicket, agentTile);
+    const lane = (t: Tile) => ticketed?.laneOf.get(t) ?? 0;
     for (const column of columns) {
-      column.sort((a, b) => by(a) - by(b) || made.get(a)! - made.get(b)!);
+      column.sort((a, b) => lane(a) - lane(b) || by(a) - by(b) || made.get(a)! - made.get(b)!);
       column.forEach((t, i) => row.set(t, i));
     }
+    lanes.push(ticketed ? ticketed.tickets.map((ticket, i) => ({ ticket, columns: columns.map((c) => (c ?? []).filter((t) => lane(t) === i)) })) : null);
   }
-  return { bands: [...chains.values()], under, wired: new Set([...nodes, ...host.keys()]) };
+  return { bands: [...chains.values()], lanes, under, wired: new Set([...nodes, ...host.keys()]) };
 }
+
+/** A chain's tiles along its wires (alongWires). */
+interface Along {
+  /** Each chain's columns, left to right, each top to bottom. */
+  bands: Tile[][][];
+  /** Each band's ticket lanes, one a ticket, when its agents are on two or more tickets (ticketLanes); else null. */
+  lanes: (TicketLane[] | null)[];
+  under: Map<Tile, Tile[]>;
+  wired: Set<Tile>;
+}
+
+/** One row of a chain on several tickets (alongWires): its ticket (null: its tiles on none), and its tiles in each of the chain's columns. */
+export interface TicketLane {
+  ticket: string | null;
+  columns: Tile[][];
+}
+
+/**
+ * The ticket lanes of a chain whose agents work on two or more tickets: a row each, so a step on one ticket handing off
+ * to one on the next reads as a staircase. The tickets in the order their first members come in `ordered` (by column,
+ * then as made: an Orchestrator's ticket leads), a later member on an earlier ticket in that ticket's lane, and a lane
+ * of their own first for members on none; with each member's lane. `agent` says which members count towards it: a
+ * terminal never makes a chain one of several tickets. Null on fewer than two, where a chain is laid out as one.
+ */
+export function ticketLanes<T>(ordered: readonly T[], ticketOf: (t: T) => string | null, agent: (t: T) => boolean): { tickets: (string | null)[]; laneOf: Map<T, number> } | null {
+  const several = new Set(ordered.filter(agent).map(ticketOf).filter((k): k is string => k !== null));
+  if (several.size < 2) return null;
+  const tickets: (string | null)[] = ordered.some((t) => ticketOf(t) === null) ? [null] : [];
+  for (const t of ordered) if (!tickets.includes(ticketOf(t))) tickets.push(ticketOf(t));
+  return { tickets, laneOf: new Map(ordered.map((t) => [t, tickets.indexOf(ticketOf(t))])) };
+}
+
+/** Whether a tile is an agent's: one of its sessions, running or closed, is. */
+const agentTile = (t: Tile): boolean => [...t.members, ...(t.closed ?? [])].some((s) => kindOf(s) === "agent");
+
+/** A tile's ticket as its chain's lanes read it: its front's when that's an agent, else its first agent's, else its front's (ticketOfSession). */
+const tileTicket = (t: Tile): string | null => ticketOfSession([t.front, ...t.members, ...(t.closed ?? [])].find((s) => kindOf(s) === "agent") ?? t.front);
 
 /**
  * An empty area for group `key`, right of everything and level with the topmost area, as resolveLayout makes one for a
@@ -2804,6 +2961,55 @@ export function planTidy(l: Landscape, layout: ResolvedLayout, key: string, titl
     else put(p.areas, key, { w, h });
   }
   return { patch: finish(p), moves: [], after: null, ...(along ? { note: `Tidied ${titleOf(key)} along its wires` } : {}) };
+}
+
+/**
+ * A lay-out on several tickets into area `key` when the area holds more than it made, so nothing there may move: its
+ * steps (the tiles all of whose sessions are in `ids`) as one block of ticket lanes (placeLanes) under everything else
+ * in the area, from its left; a column none of them is in is left out. The area grows to hold the block, pushing what's
+ * in its way aside as any area that grows does. The lanes are their chain's (alongWires), so what's there already in
+ * it (its Orchestrator) leads their order and counts towards its tickets, but stays where it is, as does a terminal
+ * of the lay-out's on its tree. Refused while the area can't be tidied (tidyRefusal), and when its steps aren't in a
+ * chain on two or more tickets.
+ */
+export function planLaneBlock(l: Landscape, layout: ResolvedLayout, key: string, ids: ReadonlySet<string>, titleOf: (key: string) => string, wires: readonly TidyWire[]): AreaPlan {
+  const refused = tidyRefusal(layout, key, titleOf);
+  if (refused) return { refused };
+  const area = layout.areas.find((a) => a.key === key)!;
+  const tiles = [...layout.tiles, ...layout.ghosts].filter((t) => t.area === key && !t.hidden).sort((a, b) => madeAt(a) - madeAt(b) || a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+  const laid = (t: Tile) => [...t.members, ...(t.closed ?? [])].every((s) => ids.has(s.id));
+  const along = alongWires(tiles, wires);
+  const b = along ? along.bands.findIndex((band, i) => !!along.lanes[i] && band.some((c) => c?.some(laid))) : -1;
+  if (!along || b < 0) return { refused: `What was laid out in ${titleOf(key)} isn't one chain on two or more tickets` };
+  // only what was laid out moves: the rest of its chain keeps its place, and a column left with none of it goes
+  const lanes = along.lanes[b]!.map((lane) => ({ ...lane, columns: along.bands[b].map((_c, j) => (lane.columns[j] ?? []).filter(laid)) }));
+  const kept = along.bands[b].map((_c, j) => lanes.some((lane) => lane.columns[j].length));
+  const block: Along = {
+    bands: [along.bands[b].filter((_c, j) => kept[j]).map((c) => (c ?? []).filter(laid))],
+    lanes: [lanes.map((lane) => ({ ...lane, columns: lane.columns.filter((_c, j) => kept[j]) })).filter((lane) => lane.columns.some((c) => c.length))],
+    under: new Map([...along.under].filter(([t]) => laid(t)).map(([t, u]) => [t, u.filter(laid)])),
+    wired: new Set(),
+  };
+  const moving = new Set(block.bands[0].flat().flatMap((t) => [t, ...(block.under.get(t) ?? [])]));
+  const leaving = new Set([...moving].filter((t) => layout.tiles.includes(t)).map((t) => t.key));
+  const leavingKept = new Set([...moving].filter((t) => layout.ghosts.includes(t)).map((g) => (g.stack ? `stack:${g.stack}` : `place:${g.front.id}`)));
+  const none = emptyPatch();
+  const held = [
+    ...layout.tiles.filter((t) => t.area === key && !leaving.has(t.key)).map((t) => t.rect),
+    ...keptOf(l, layout).flatMap((k) => (k.area === key && !leavingKept.has(k.key) ? [k.at(none)].filter((r): r is Rect => !!r) : [])),
+  ];
+  const top = snapUp(Math.max(area.rect.y + AREA_HEADER, ...held.map((r) => r.y + r.h + GAP)));
+  const itemOf = (t: Tile): TidyItem => ({ key: t.key, rect: t.rect, move: (p, r) => (t.stack ? put(p.stacks, t.stack, { active: own(p.stacks, t.stack)?.active ?? t.front.id, placement: r }) : put(p.workspaces, t.front.id, r)) });
+  const p = emptyPatch();
+  const placed: Rect[] = [];
+  placeBands(block, new Map(), itemOf, (it, x, y) => {
+    const r = { ...it.rect, x, y };
+    placed.push(r);
+    if (r.x !== it.rect.x || r.y !== it.rect.y) it.move(p, r);
+  }, snapUp(area.rect.x + AREA_PAD), top);
+  pushFrom(p, l, layout, key, placed, leaving, leavingKept);
+  const n = block.lanes[0]!.length;
+  return { patch: finish(p), moves: [], after: null, note: `They went under what ${titleOf(key)} held, ${n === 1 ? "in one lane" : `in ${n} lanes, a ticket to a row`}, and nothing already in it moved.` };
 }
 
 /**
