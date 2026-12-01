@@ -42,6 +42,15 @@ const u = (text: string): Change => ({ kind: "ui", text });
 /** Newest first. */
 export const CHANGELOG: Release[] = [
   {
+    version: "1.9.1",
+    date: "2026-12-01",
+    items: [
+      f("An Orchestrator's plan can put a step in any repo under your repo folders, not only its area's"),
+      f("A language server or debugger that has lost some of its files is reinstalled instead of failing to start"),
+      p("A template's sketch keeps its \"rounds\" loop off the steps when they stack in a column"),
+    ],
+  },
+  {
     version: "1.9.0",
     date: "2026-11-23",
     items: [

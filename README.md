@@ -506,6 +506,13 @@ agreed direction, **Later** is worth doing once the foundations settle.
 
 ### Now
 
+- **1.9.1: plans across repos** — released in 1.9.1. An Orchestrator's plan
+  can give a step a worktree in any repo Mockingbird finds under its repo
+  folders, not only one its area's workspaces are in, so a ticket spanning
+  repos lays out in one go; the plan dialog groups each step's repo choices as
+  the area's and others, and a team room's area keeps to its own repos. A
+  language server or debugger missing some of its files is reinstalled rather
+  than failing to start, and a template sketch's loop no longer sits on a step.
 - **1.9.0: pipelines you can edit, the Assistant as a tab, area colours** —
   released in 1.9.0. A laid-out pipeline can be changed in place: a **Pipeline**
   window (an area's ⋯ → Pipeline…, or a card's Open pipeline) lists its steps
