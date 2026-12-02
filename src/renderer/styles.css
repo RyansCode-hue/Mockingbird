@@ -5057,7 +5057,6 @@ button.pv-name:hover { background: var(--fill-subtle); }
 
 /* ---- the shortcuts sheet ---- */
 .mb-menu.ls-keys { border-radius: 16px; }
-.ls-keys-head { padding: 12px 10px 6px 16px; }
 .ls-keys-sec h4 { font: 500 11px var(--ui); text-transform: none; letter-spacing: 0; }
 
 /* ---- ⌘K and Quick open: the query in a solid field at the top, rows as rounded fills ---- */
@@ -5112,9 +5111,9 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .opt { padding: 10px 12px; border-radius: 10px; border-color: var(--line-med); }
 .opt.sel { border-color: var(--line-btn-hover); background: var(--fill-2); }
 /* a segmented control in a dialog: the toolbar's, a lit segment on a quiet track */
-.modal .seg { padding: 3px; border-radius: 9px; background: var(--fill-subtle); }
-.modal .seg button { border-radius: 7px; }
-.modal .seg button.on, .modal .seg button.on:hover { background: var(--fill-2); color: var(--text-1); }
+.modal .seg, .bdetail .seg { padding: 3px; border-radius: 9px; background: var(--fill-subtle); }
+.modal .seg button, .bdetail .seg button { border-radius: 7px; }
+:is(.modal, .bdetail) .seg button.on, :is(.modal, .bdetail) .seg button.on:hover { background: var(--fill-2); color: var(--text-1); }
 /* dialogs laid out as a head, a body and a foot: the head and foot are the frame's, the foot's buttons at its end */
 .ns-head, .tp-head { padding: 16px 20px 12px; border-bottom-color: var(--line-med); }
 .ns-head h3, .tp-head h3 { font: 600 14px var(--ui); }
