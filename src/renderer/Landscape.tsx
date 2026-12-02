@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import { formatTokens, isErr, sanitizeSegment, ticketIdOf, totalTokens, type SessionInfo, type SessionMeter } from "../shared/types";
 import { carriesWork, gateOf, settingsRefusal, stepRefusal, verdictDue, wireRefusal, wiresInOrder, type Wire, type WireSettings, type WireVerdict } from "../shared/wires";
-import { AREA_HEADER, AREA_PAD, CELL_ESTIMATE, GAP, LANDSCAPE_FONT, LOOSE_GROUP, boundsOf, colsRows, type Camera, type Landscape as Stored, type LandscapePatch, type LandscapeProblem, type Rect, type Size } from "../shared/landscape";
+import { AREA_HEADER, AREA_PAD, CELL_ESTIMATE, GAP, LANDSCAPE_FONT, LOOSE_GROUP, boundsOf, colsRows, focusRoom, type Camera, type Landscape as Stored, type LandscapePatch, type LandscapeProblem, type Rect, type Size } from "../shared/landscape";
 import type { LandscapeSave, Migrating } from "./useLandscape";
 import {
   BAND_SETTLE_MS,
@@ -3263,7 +3263,7 @@ export function Landscape({
     return <WorkspaceBar key={`ws:${t.key}`} session={t.front} actions={menuActions(t)} runs={chromeFor(t.front).chips.runCount ?? 0} onFocus={() => enterFocus(t)} place={place(t.rect, "none", within(t))} />;
   };
 
-  const node = (t: Tile, mode: NodeMode, size: Size) => (
+  const node = (t: Tile, mode: NodeMode, size: Size, strip?: React.ReactNode) => (
     <WorkspaceNode
       key={mode === "focus" ? `focus:${t.key}` : t.key}
       tile={t}
@@ -3310,6 +3310,7 @@ export function Landscape({
       }}
       body={(s, sz) => body(s, sz, mode === "focus" ? { w: t.rect.w, h: t.rect.h } : null)}
       modelChip={pipeline && !t.front.shell && !isRemote(t.front) && wiredIds.has(t.front.id) ? pipeline.chip(t.front, "running") : undefined}
+      strip={strip}
     />
   );
 
@@ -3537,11 +3538,9 @@ export function Landscape({
               leaveFocus();
             }}
             tabIndex={-1}
-            style={{ ["--ls-strip-h" as string]: `${strip.height}px` }}
           >
-            {strip.strip}
-            {/* your own workspace reflows under the strip: its height comes off the pty's rows */}
-            {node(focusTile, "focus", { w: vp.w, h: vp.h - strip.height })}
+            {/* your own workspace reflows to the pane: the strip's height, under its header, comes off the pty's rows */}
+            {node(focusTile, "focus", focusRoom(vp, strip.height), strip.strip)}
           </div>
         )}
       </div>

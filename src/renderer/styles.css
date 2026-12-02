@@ -403,9 +403,12 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
 .side-view.off { display: none; }
 /* the tree's own head says nothing the rail doesn't; the Team rooms' keeps its way back */
 .side-view > .side-head:not(:has(.side-back)) { display: none; }
-.side-tool { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.side-tool .side-head { padding-right: 6px; }
-.side-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 4px; background: var(--fill-subtle); font: 400 10.5px var(--ui); color: var(--text-3); }
+/* a tool docked in focus: a solid panel in the side bar's slot, inset in the glass under the rail's icons, so none of
+   its text is under glass (its head is styled with the tool windows') */
+.side-tool {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 8px 8px; overflow: hidden; border-radius: 16px;
+  background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow);
+}
 .side-close { margin-left: auto; }
 .side-tool-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .filter {
@@ -3358,11 +3361,6 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .lt-find .filter { flex: 1; min-width: 0; height: 32px; margin: 0; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 10px; background: var(--fill-subtle); font-size: 13px; }
 .lt-find .filter::placeholder { color: var(--text-3); }
 .lt-find .filter:focus { box-shadow: inset 0 0 0 1px var(--line-btn-hover); }
-.lt-hide {
-  flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: none;
-  font: 400 14px var(--ui); color: var(--text-3); cursor: pointer;
-}
-.lt-hide:hover { color: var(--text-1); background: var(--fill-subtle); }
 .sidebar .scroll.lt-list { padding: 0 8px 8px; gap: 1px; }
 .lt-h { padding: 4px 10px 6px; font: 600 11.5px var(--ui); color: var(--text-3); }
 .lt-area + .lt-area { margin-top: 1px; }
@@ -3444,7 +3442,9 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .ls-node.st-waiting.selected { box-shadow: 0 0 0 2px var(--amber), 0 0 0 5px var(--fill-waiting-glow), 0 10px 28px var(--amber-glow); }
 .ls-node.st-dead { background: var(--bg-pane-dead); }
 .ls-node.placeholder { opacity: .55; }
-.ls-node.focus { left: 0; top: 0; border-radius: 0; box-shadow: none; }
+/* in focus (more under .ls-focus below) it fills the view, FOCUS_GUTTER clear of its right edge (WorkspaceNode) */
+.ls-node.focus, .ls-node.focus.selected { inset: 0; border-radius: 20px; background: var(--bg-pane); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+.ls-node.focus.st-waiting, .ls-node.focus.st-waiting.selected { box-shadow: 0 0 0 1.5px var(--amber), var(--card-shadow); }
 .ls-head {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 8px 0 11px; user-select: none;
   background: var(--bg-pane-header); border-bottom: 1px solid var(--line-soft);
@@ -3939,24 +3939,26 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
 /* S5: tool windows (design O), placed on the landscape or docked at its right edge */
 .ls-row { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .ls-row > .ls-wrap { flex: 1; min-width: 0; }
+/* A tool window, placed or docked, and a tool docked beside a workspace in focus (FocusPanel.tsx) are solid panels: a
+   head with the tool's name, its scope quiet after it and its buttons at the end (close last), over the tool */
 .ls-window {
-  position: absolute; display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; background: var(--bg-side, var(--bg-pane));
-  box-shadow: 0 0 0 1px var(--line-strong2), 0 8px 22px rgba(0, 0, 0, .2);
+  position: absolute; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--card);
+  box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow);
 }
 .ls-window.dragging { box-shadow: 0 0 0 1.5px var(--pane-focus), 0 18px 40px rgba(0, 0, 0, .38); }
-.ls-win-head {
-  display: flex; align-items: center; gap: 7px; flex-shrink: 0; height: 32px; min-width: 0; padding: 0 6px 0 10px;
-  background: var(--bg-pane-header); border-bottom: 1px solid var(--line-soft); user-select: none; cursor: grab;
+.ls-win-head, .side-tool > .side-head {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 48px; min-width: 0; padding: 0 10px 0 16px;
+  background: transparent; border-bottom: 1px solid var(--line-soft); user-select: none; cursor: grab;
 }
-.ls-window.docked .ls-win-head { cursor: default; }
-.ls-win-ico { display: inline-flex; flex-shrink: 0; color: var(--text-3); }
+.ls-window.docked .ls-win-head, .side-tool > .side-head { cursor: default; }
+.ls-win-ico { display: none; flex-shrink: 0; color: var(--text-3); }
 .ls-win-ico svg { width: 14px; height: 14px; }
-.ls-win-t { flex-shrink: 0; font: 600 12px var(--ui); color: var(--text-1); }
-.ls-win-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 4px; background: var(--fill-subtle); font: 400 10.5px var(--ui); color: var(--text-3); }
-.ls-win-docked { flex-shrink: 0; font: 400 10.5px var(--ui); color: var(--text-4); }
+.ls-win-t, .side-tool .side-title { flex-shrink: 0; font: 600 13.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-1); }
+.ls-win-scope, .side-scope { min-width: calc-size(max-content, min(size, 6ch)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; font: 400 11.5px var(--ui); color: var(--text-3); }
+.ls-win-docked { flex-shrink: 0; font: 400 11.5px var(--ui); color: var(--text-4); }
 .ls-win-btn {
-  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
-  padding: 0; border: none; border-radius: 5px; background: none; color: var(--text-3); cursor: pointer;
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  padding: 0; border: none; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer;
 }
 .ls-win-btn:hover, .ls-win-btn:focus-visible { color: var(--text-1); background: var(--fill-subtle); }
 .ls-win-btn svg { width: 13px; height: 13px; }
@@ -3975,6 +3977,8 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
 }
 .ls-window.compact .ls-win-t { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12.5 * var(--u)); }
 .ls-window.compact .ls-win-scope { flex: 1 0 100%; padding: 0; background: none; font-size: calc(10 * var(--u)); color: var(--text-3); }
+/* zoomed out, the head names its tool by its icon too, as the rail does */
+.ls-window.compact .ls-win-ico { display: inline-flex; }
 .ls-window.compact .ls-win-ico svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
 .ls-window.compact .ls-win-n { font-weight: 500; color: var(--text-3); }
 .ls-window.compact .ls-win-btn, .ls-window.compact .ls-spacer, .ls-window.compact .ls-win-docked { display: none; }
@@ -3986,8 +3990,24 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
   min-height: var(--ls-ch, calc(50 * var(--u))); max-height: var(--ls-ch, none);
 }
 .ls-band-cards .ls-acard { min-height: var(--ls-ch, calc(52 * var(--u))); }
-.ls-dock { flex: 0 0 auto; width: 320px; display: flex; flex-direction: column; gap: 1px; min-height: 0; background: var(--line-soft); border-left: 1px solid var(--line-soft); }
-.ls-dock .ls-window { position: static; flex: 1 1 0; min-height: 0; border-radius: 0; box-shadow: none; }
+/* docked at the landscape's right edge, as the focus pane is: 10 px clear of the window's edge and of each other */
+.ls-dock { flex: 0 0 auto; width: 340px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 0 10px; }
+.ls-dock .ls-window { position: static; flex: 1 1 0; min-height: 0; border-radius: 20px; }
+/* what the tools hold, in their windows and docked in focus: section heads in sentence case, list rows rounded and
+   inset alike */
+:is(.ls-window, .side-tool) :is(.sc-sec, .ex-sec, .rv-sec) { padding: 12px 16px 6px; font: 600 11.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+:is(.ls-window, .side-tool) :is(.sc-sec, .ex-sec, .rv-sec):hover { color: var(--text-1); }
+:is(.ls-window, .side-tool) .fp-row { height: 30px; margin: 0 8px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; }
+:is(.ls-window, .side-tool) .fp-row.active { box-shadow: none; }
+:is(.ls-window, .side-tool) .fp-dir { font: 400 11px var(--ui); color: var(--text-4); }
+:is(.ls-window, .side-tool) :is(.sv-file, .rv-svc) { min-height: 30px; margin: 0 8px; padding-left: 8px; padding-right: 8px; border-radius: 8px; }
+:is(.ls-window, .side-tool) .fp-note { padding: 8px 16px; font: 400 11.5px/1.5 var(--ui); }
+:is(.ls-window, .side-tool) :is(.sc-branch, .rv-head, .rv-bar) { padding-left: 16px; padding-right: 16px; }
+:is(.ls-window, .side-tool) :is(.sc-msg, .rv-json) { margin-left: 16px; margin-right: 16px; border-radius: 10px; font-size: 12.5px; }
+:is(.ls-window, .side-tool) .sc-commit { margin: 8px 16px; height: 32px; border-radius: 10px; }
+:is(.ls-window, .side-tool) .sc-review { width: auto; align-self: stretch; margin-left: 16px; margin-right: 16px; border-radius: 10px; }
+:is(.ls-window, .side-tool) :is(.sv-scope, .sv-input) { margin-left: 16px; margin-right: 16px; border-radius: 10px; }
+:is(.ls-window, .side-tool) .ex-head { padding-left: 16px; padding-right: 16px; }
 
 /* ---- the app Assistant's tab (AssistantTab.tsx, docs/assistant.md): in the side bar, in the area tree's place, as wide
    as the side bar is dragged to; the thread scrolls between its header and the Rules and message box at its foot ---- */
@@ -4179,55 +4199,115 @@ button.as-send { flex-shrink: 0; padding: 3px 12px; font-size: 11px; }
 .ls-peek-keys { flex-shrink: 0; font: 400 10.5px var(--ui); color: var(--text-4); }
 .ls-peek-term { flex: 1; min-height: 0; padding: 6px 8px 8px; overflow: hidden; }
 .ls-peek-term .xterm { pointer-events: none; }
-/* focus: the workspace fills the window over the landscape, whose camera stays where it was */
-.ls-focus { position: absolute; inset: 0; z-index: 20; background: var(--bg-app); outline: none; }
-/* the pipeline strip over a focused workspace with wires (PipelineStrip.tsx); the workspace starts under it */
-.ls-focus .ls-node.focus { top: var(--ls-strip-h, 0px); }
+/* focus: the workspace is a solid rounded pane in the landscape's view (WorkspaceNode, FOCUS_* in shared/landscape.ts),
+   top-aligned with the side bar's panel beside it, over the canvas; the landscape under it is hidden and its camera
+   stays where it was. Its ground is the terminal's, never glass. The pane fills the view by its insets, and its
+   terminal is sized by focusRoom from the same view */
+.ls-focus { position: absolute; inset: 0; z-index: 20; background: var(--canvas); outline: none; }
 /* what the landscape says (a move along the strip it can't make) shows over focus too */
 .ls-viewport:has(.ls-focus) .ls-note { z-index: 21; }
+/* its header: its tabs on the title's line (a lone workspace's one tab drawn as the title) over a quiet meta line, and
+   at the right its chips, the context meter, its ticket and overlaps, Finish step and ⋯ */
+.ls-fhead, .ls-node.focus.selected:not(.st-waiting) .ls-fhead { gap: 10px; padding: 0 12px 0 14px; background: transparent; border-bottom: 1px solid var(--line-soft); }
+.ls-node.focus.st-waiting .ls-fhead { background: var(--fill-waiting); }
+.ls-fh-id { display: flex; flex-direction: column; justify-content: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
+.ls-fh-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ls-fh-meta { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font: 400 11.5px var(--ui); color: var(--text-3); }
+.ls-fh-meta > * { flex-shrink: 0; }
+.ls-fh-meta > * + *::before { content: "·"; padding: 0 6px; color: var(--text-4); }
+.ls-fh-branch { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* a pipeline step's model chooser (PipelineEdit.tsx), as quiet as the words around it */
+.ls-fh-model { display: inline-flex; align-items: center; }
+.ls-fhead .ls-fh-meta .ls-model { height: 18px; padding: 0 5px; border-radius: 5px; background: none; font: 400 11.5px var(--ui); color: var(--text-2); }
+.ls-fhead .ls-fh-meta .ls-model:hover { background: var(--fill-subtle); }
+.ls-fhead .ls-chips { flex: 0 100 auto; }
+.ls-fhead .ls-back { width: 28px; height: 28px; margin-left: -4px; border-radius: 8px; }
+.ls-fhead .ls-tabs { gap: 4px; }
+.ls-fhead .ls-stack-name { padding-right: 4px; font: 600 11.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.ls-fhead .ls-tabw { max-width: 260px; border-radius: 8px; }
+.ls-fhead .ls-tabw.on { background: var(--fill-2); }
+.ls-fhead .ls-tab { height: 24px; max-width: 240px; padding: 0 9px; border-radius: 8px; font: 500 12.5px var(--ui); color: var(--text-3); }
+.ls-fhead .ls-tabw.on > .ls-tab { font-weight: 600; color: var(--text-1); }
+.ls-fhead .ls-tab-x { width: 18px; height: 18px; border-radius: 5px; }
+.ls-fhead .ls-tab-new { width: 24px; height: 24px; margin-left: 0; border-radius: 7px; }
+/* a lone workspace's one tab is its title */
+.ls-fhead .ls-tabw:has(> .ls-tab.lone), .ls-fhead .ls-tabw:has(> .ls-tab.lone):hover { max-width: none; background: none; }
+.ls-fhead .ls-tab.lone { height: 20px; max-width: none; padding: 0 2px 0 0; gap: 8px; font: 600 14px var(--ui); color: var(--text-1); }
+.ls-fhead .ls-tab.lone .dot { width: 8px; height: 8px; }
+/* the chips at its right: quiet pills, sans */
+.ls-fhead .chip, .ls-fhead button.chip { height: 22px; display: inline-flex; align-items: center; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill-subtle); font: 400 11.5px var(--ui); color: var(--text-2); }
+.ls-fhead .chip.teal { color: var(--text-2); background: var(--fill-subtle); }
+.ls-fhead .chip.overlap { color: var(--red); }
+.ls-fhead button.chip:hover { color: var(--text-1); background: var(--fill-selected); }
+.ls-fhead .chip.overlap:hover { color: var(--red); }
+/* the context warning, as a meter: neutral until it's firm (amber is for waiting on you alone) */
+.ls-fhead button.chip.ctx-chip { gap: 7px; padding: 0 6px; background: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ls-fhead button.chip.ctx-chip:hover { background: var(--fill-subtle); }
+.ls-fhead button.chip.ctx-chip.firm { color: var(--red); background: none; }
+.ls-fhead .ctx-chip .ctx-k { display: none; }
+.ctx-meter { display: none; }
+.ls-fhead .ctx-meter { display: block; flex-shrink: 0; width: 56px; height: 5px; overflow: hidden; border-radius: 3px; background: var(--fill-2); }
+.ls-fhead .ctx-meter > span { display: block; height: 100%; background: var(--text-3); }
+.ls-fhead .ctx-chip.firm .ctx-meter > span { background: var(--red); }
+.ls-fhead .ls-finish { height: 26px; padding: 0 12px; border-radius: 999px; font: 500 12px var(--ui); }
+.ls-fhead .ls-more { width: 28px; height: 28px; border-radius: 8px; }
+/* its footer: the rail's cells as a quiet line, sans for its words, mono for counts and paths */
+.ls-node.focus .ls-foot { gap: 16px; padding: 0 18px; background: transparent; border-top: 1px solid var(--line-soft); }
+.ls-node.focus .ls-foot.rail .cell .k { font: 400 11.5px var(--ui); color: var(--text-4); }
+.ls-node.focus .ls-foot.rail .cell .v { font: 400 11.5px var(--ui); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.ls-node.focus .ls-foot.rail .cell .v.teal { color: var(--teal-text); }
+.ls-node.focus .ls-foot.rail .cell .v.red { color: var(--red); }
+.ls-node.focus .ls-foot .num, .ls-node.focus .ls-foot .ls-diff .v, .ls-node.focus .ls-foot .cell.folder .fn { font-family: var(--mono); font-size: 11px; }
+.ls-node.focus .ls-foot.rail .cell .v .share { color: var(--text-3); }
+.ls-node.focus .ls-foot.rail .cell .mini { height: 20px; padding: 0 8px; border-radius: 6px; font: 400 11px var(--ui); }
+
+/* the pipeline strip (PipelineStrip.tsx), under a focused workspace's header: the chain as a row of pills, this
+   workspace's lit, what's attached after it (a context link's pill dashed), the loop's round at the right end */
 .ls-strip {
-  position: absolute; left: 0; right: 0; top: 0; z-index: 1; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 16px;
-  background: var(--bg-sidebar); border-bottom: 1px solid var(--line-med); font: 400 12px var(--ui); color: var(--text-2);
+  position: relative; height: 38px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 16px 0 10px;
+  border-bottom: 1px solid var(--line-soft); font: 400 12px var(--ui); color: var(--text-3);
 }
 .ls-strip.folded { height: 28px; }
-.ls-strip-label, .ls-strip-toggle { flex-shrink: 0; font: 400 11px var(--ui); color: var(--text-4); text-transform: uppercase; letter-spacing: .06em; }
-.ls-strip-toggle { display: flex; align-items: center; gap: 4px; margin: 0 6px 0 -6px; padding: 3px 6px; border: none; border-radius: 5px; background: none; cursor: pointer; }
-.ls-strip-toggle:hover { color: var(--text-2); background: var(--fill-subtle); }
+.ls-strip-toggle { flex-shrink: 0; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--text-3); cursor: pointer; }
+.ls-strip-toggle:hover { color: var(--text-1); background: var(--fill-subtle); }
 .ls-strip-toggle .ico { width: 10px; height: 10px; }
-.ls-strip-sum { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 11.5px var(--ui); color: var(--text-4); }
-.ls-strip-sum .here { color: var(--text-1); font-weight: 500; }
-.ls-strip-chain { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ls-strip-label { flex-shrink: 0; font: 400 11.5px var(--ui); color: var(--text-4); }
+.ls-strip-end { flex-shrink: 0; display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 12px; }
+.ls-strip-round { white-space: nowrap; font: 400 12px var(--ui); color: var(--text-3); }
+.ls-strip-sum { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 12px var(--ui); color: var(--text-3); }
+.ls-strip-sum .here { color: var(--text-1); font-weight: 600; }
+.ls-strip-chain { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ls-strip-chain.more-r { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
 .ls-strip-chain.more-l { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
 .ls-strip-chain.more-l.more-r { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .ls-step {
-  display: flex; align-items: center; gap: 8px; flex-shrink: 0; box-sizing: border-box; padding: 7px 11px; border-radius: 8px;
-  border: 1px solid var(--line-strong); background: var(--bg-pane); color: var(--text-2); font: inherit; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 7px; flex-shrink: 0; box-sizing: border-box; height: 26px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid transparent; background: var(--fill-subtle); color: var(--text-2); font: inherit; text-align: left; cursor: pointer;
 }
-button.ls-step:hover { border-color: var(--line-strong2); }
-.ls-step .dot { width: 8px; height: 8px; }
-.ls-step-text { display: flex; flex-direction: column; min-width: 0; }
-.ls-step-t { max-width: 150px; font: 400 12.5px/16px var(--ui); color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ls-step-n { font: 400 11px/14px var(--ui); color: var(--text-4); white-space: nowrap; }
-.ls-step-k { flex-shrink: 0; margin-left: 4px; font: 400 11px var(--ui); color: var(--text-4); opacity: .65; }
+button.ls-step:hover { background: var(--fill-selected); }
+.ls-step .dot { width: 7px; height: 7px; }
+.ls-step-text { display: flex; align-items: baseline; min-width: 0; }
+.ls-step-t { max-width: 160px; font: 400 12px/16px var(--ui); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-step-n { font: 400 12px/16px var(--ui); color: var(--text-3); white-space: nowrap; }
+.ls-step-n::before { content: "·"; padding: 0 5px; color: var(--text-4); }
+.ls-step-k { flex-shrink: 0; margin-left: 2px; font: 400 11px var(--ui); color: var(--text-4); opacity: .65; }
 .ls-step-ok { flex-shrink: 0; color: var(--git-add); }
-.ls-step.here { background: var(--bg-pane-header-focus); border: 1.5px solid var(--text-1); cursor: default; }
-.ls-step.here .ls-step-t { max-width: 180px; font-weight: 500; }
-.ls-step.here .ls-step-n { color: var(--text-3); }
-.ls-step.done { background: var(--bg-pane-header); }
-.ls-step.ready { background: var(--bg-pane-waiting); border-color: color-mix(in srgb, var(--amber) 50%, transparent); }
+.ls-step.here { background: var(--fill-2); cursor: default; }
+.ls-step.here .ls-step-t { max-width: 200px; font-weight: 600; color: var(--text-1); }
+.ls-step.here .ls-step-n::before { color: var(--text-3); }
+.ls-step.ready { background: var(--fill-waiting); }
 .ls-step.ready .ls-step-n { color: var(--amber-text); }
-.ls-step.blocked, .ls-step.dim { border-color: var(--line-med); opacity: .8; }
+.ls-step.blocked, .ls-step.dim { background: none; border-color: var(--line-med); }
 .ls-step.blocked .ls-step-t, .ls-step.dim .ls-step-t { color: var(--text-3); }
 /* a wire between two steps: its colour is its gate's state, a blocked one dashed */
-.ls-strip-arrow { position: relative; display: flex; flex-shrink: 0; color: var(--text-3); }
+.ls-strip-arrow { position: relative; display: flex; flex-shrink: 0; color: var(--text-4); }
 .ls-strip-arrow path { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .ls-strip-arrow.sent { color: var(--git-add); }
 .ls-strip-arrow.ready, .ls-strip-arrow.sending { color: var(--amber); }
 .ls-strip-arrow.blocked { color: var(--red); }
 .ls-strip-arrow.blocked .line { stroke-dasharray: 3 3; }
 .ls-strip-more {
-  position: absolute; left: 14px; top: 1px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line-focus); background: var(--bg-pane-header-focus);
+  position: absolute; left: 14px; top: 1px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line-focus); background: var(--bg-pane);
   font: 500 11px/16px var(--ui); color: var(--text-1); cursor: pointer;
 }
 .ls-strip-more:hover { border-color: var(--text-3); }
@@ -4235,18 +4315,18 @@ button.ls-step:hover { border-color: var(--line-strong2); }
    then each title down to its floor, its own width or 64 px, whichever is less; only then does the chain scroll its
    steps under the fades. Both are one line of wrapping text cut with an ellipsis (line-clamp) rather than unbreakable
    text, which would hold a chip at its whole width */
-.ls-strip-attached { display: flex; align-items: center; gap: 8px; flex-shrink: 1000; margin-left: auto; padding-left: 8px; }
+.ls-strip-attached { display: flex; align-items: center; gap: 6px; flex-shrink: 1000; padding-left: 6px; }
 .ls-attach {
-  display: flex; align-items: center; gap: 6px; max-width: 180px; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--line-strong);
-  background: var(--bg-pane); font: 400 12px var(--ui); color: var(--text-2); white-space: nowrap; cursor: pointer;
+  display: flex; align-items: center; gap: 6px; box-sizing: border-box; max-width: 180px; height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-med);
+  background: none; font: 400 12px var(--ui); color: var(--text-2); white-space: nowrap; cursor: pointer;
 }
-.ls-attach:hover { border-color: var(--line-strong2); }
+.ls-attach:hover { background: var(--fill-subtle); }
 .ls-attach .dot { width: 7px; height: 7px; }
 .ls-attach-t, .ls-attach-s { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; overflow-wrap: anywhere; }
 .ls-attach-t { min-width: calc-size(max-content, min(size, 64px)); }
-.ls-attach-s { flex-shrink: 100; min-width: 0; }
+.ls-attach-s { flex-shrink: 100; min-width: 0; color: var(--text-3); }
 .ls-attach.context .ls-attach-t { max-width: 112px; }
-.ls-attach.context { color: var(--teal-text); background: color-mix(in srgb, var(--teal) 6%, var(--bg-pane)); border: 1px dashed color-mix(in srgb, var(--teal) 45%, transparent); }
+.ls-attach.context { border: 1px dashed var(--line-focus); }
 /* in the status pill's strip under the view (.main), beside the minimap (Landscape.tsx's MINIMAP: 196 px wide, 12 px in) */
 .ls-hud {
   position: absolute; right: 218px; bottom: -44px; z-index: 5; box-sizing: border-box; display: flex; align-items: center; gap: 0; anchor-name: --ls-hud;

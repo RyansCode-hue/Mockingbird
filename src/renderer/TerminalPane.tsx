@@ -415,6 +415,41 @@ export interface PaneChipProps {
   /** The context warning (ContextWarning.tsx), first: a narrow header cuts the other chips before it. */
   contextChip?: React.ReactNode;
   onRestart?: () => void;
+  /**
+   * A focused workspace's header (WorkspaceNode), which shows the context meter, the branch, model, kind, ticket and
+   * this Mac's overlaps apart: the chips leave those out.
+   */
+  apart?: boolean;
+}
+
+/** A pane's work item, and Active while its session runs. */
+export function TicketChip({ session }: { session: SessionInfo }) {
+  if (!session.ticketId) return null;
+  const dead = session.status === "dead";
+  return (
+    <span className={`chip ${dead ? "" : "teal"}`}>
+      #{ticketIdOf(session.ticketId)}
+      {dead ? "" : " · Active"}
+    </span>
+  );
+}
+
+/** Files this pane's worktree changes that another of this Mac's worktrees changes too: pressed, that one's session. */
+export function OverlapChip({ overlaps, onJump }: { overlaps?: FileOverlap[]; onJump?: (sessionId: string) => void }) {
+  const local = useMemo(() => overlapChips(overlaps).local, [overlaps]);
+  if (!local.length) return null;
+  return (
+    <button
+      className="chip overlap"
+      title={localOverlapTitle(local)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onJump?.(local[0].other);
+      }}
+    >
+      ⚠ {overlapCount(local)} overlap
+    </button>
+  );
 }
 
 /**
@@ -422,22 +457,23 @@ export interface PaneChipProps {
  * its branch, ▶ runs (opens Run), Δ changes (opens Source Control), overlaps (the other worktree, or the room's
  * Board), model and effort, ticket, kind, muted and the guard chip.
  */
-export function PaneChips({ session, density, git, gitErr, overlaps, overlapsUnread, runCount, onOpenRun, onOpenChanges, onJump, onOpenBoard, backup, onTakeOver, contextChip, onRestart }: PaneChipProps) {
+export function PaneChips({ session, density, git, gitErr, overlaps, overlapsUnread, runCount, onOpenRun, onOpenChanges, onJump, onOpenBoard, backup, onTakeOver, contextChip, onRestart, apart = false }: PaneChipProps) {
   const chips = useMemo(() => overlapChips(overlaps), [overlaps]);
   const dead = session.status === "dead";
   const room = session.room ?? null;
   const remote = room?.remote ? room : null;
   const assistant = session.kind === "assistant" && !session.shell;
+  const full = density !== "min" && !apart;
   return (
     <>
-      {contextChip}
+      {!apart && contextChip}
       {room && <OwnerTag room={room} />}
       {room && <Lookers room={room} />}
       {room && <Typists session={session} room={room} />}
       {room && <TypingChip session={session} room={room} />}
       {backup && density !== "min" && <BackupFreshness view={backup} />}
       {backup && remote && onTakeOver && <TakeOverButton view={backup} onOpen={onTakeOver} />}
-      {density !== "min" && session.branch && <span className="chip">{session.branch}</span>}
+      {full && session.branch && <span className="chip">{session.branch}</span>}
       {!!runCount && density !== "min" && (
         <button
           className="chip running"
@@ -467,18 +503,7 @@ export function PaneChips({ session, density, git, gitErr, overlaps, overlapsUnr
           git: couldn't read
         </span>
       )}
-      {chips.local.length > 0 && density !== "min" && (
-        <button
-          className="chip overlap"
-          title={localOverlapTitle(chips.local)}
-          onClick={(e) => {
-            e.stopPropagation();
-            onJump?.(chips.local[0].other);
-          }}
-        >
-          ⚠ {overlapCount(chips.local)} overlap
-        </button>
-      )}
+      {full && <OverlapChip overlaps={overlaps} onJump={onJump} />}
       {!!overlapsUnread && density !== "min" && (
         <span className="chip" title={`${plural(overlapsUnread, "worktree")} of this repository couldn't be read, so overlaps with ${overlapsUnread === 1 ? "it" : "them"} aren't shown. Mockingbird's log says why.`}>
           overlaps: {overlapsUnread} unread
@@ -499,16 +524,12 @@ export function PaneChips({ session, density, git, gitErr, overlaps, overlapsUnr
             ⚠ {c.label}
           </button>
         ))}
-      {density === "max" && (session.model || session.effort) && (
+      {density === "max" && !apart && (session.model || session.effort) && (
         <span className="chip" title="model · effort for this session">
           {[session.model, session.effort].filter(Boolean).join(" · ")}
         </span>
       )}
-      {density === "max" && session.ticketId && (
-        <span className={`chip ${dead ? "" : "teal"}`}>
-          #{ticketIdOf(session.ticketId)}{dead ? "" : " · Active"}
-        </span>
-      )}
+      {density === "max" && !apart && <TicketChip session={session} />}
       {session.role === "tasks"
         ? density !== "min" && (
             <span className="chip teal" title="The Helpdesk tasks workspace works in your own Chrome through Claude in Chrome. Type /chrome in it to see whether Chrome is connected.">
@@ -516,8 +537,8 @@ export function PaneChips({ session, density, git, gitErr, overlaps, overlapsUnr
             </span>
           )
         : assistant && density !== "min" && <span className="chip teal">assistant</span>}
-      {session.shell && density !== "min" && <span className="chip">shell</span>}
-      {session.agent === "codex" && density !== "min" && <span className="chip">codex</span>}
+      {session.shell && full && <span className="chip">shell</span>}
+      {session.agent === "codex" && full && <span className="chip">codex</span>}
       {session.muted && density !== "min" && <span className="chip" title="This session's notifications are muted (unmute from its sidebar row, its ⋯ or ⌘K)">muted</span>}
       {!remote && !room?.takenOver && !dead && density !== "min" &&
         (session.sandboxUntilRestart ? (
@@ -549,7 +570,20 @@ export interface PaneRailProps {
 /** A pane's rail (design 1b): elapsed, its permission mode (unless the default), git, its PR, messages, repo, folder (opens Files), queued messages and tokens. */
 export function PaneRail({ session, git, gitErr, pr, readPr, messages, onShowMessages, meter, onOpenChanges, onOpenFiles, className = "rail", afterGit }: PaneRailProps) {
   const remote = session.room?.remote ? session.room : null;
-  const gitStr = git ? `${git.upstream ? `↑${git.ahead} ↓${git.behind}` : "not on origin"} · ${git.dirty ? `${git.dirtyFiles} uncommitted` : "clean"}` : null;
+  // the counts in their own spans, which a focused workspace's footer sets in mono among its words
+  const gitStr = git ? (
+    <>
+      {git.upstream ? <span className="num">↑{git.ahead} ↓{git.behind}</span> : "not on origin"}
+      {" · "}
+      {git.dirty ? (
+        <>
+          <span className="num">{git.dirtyFiles}</span> uncommitted
+        </>
+      ) : (
+        "clean"
+      )}
+    </>
+  ) : null;
   const gitTitle = git
     ? [
         git.upstream
@@ -608,7 +642,7 @@ export function PaneRail({ session, git, gitErr, pr, readPr, messages, onShowMes
       {messages && (
         <div className="cell click" title="Messages from and to other agent sessions — click for the log" onClick={onShowMessages}>
           <span className="k">Msgs</span>
-          <span className="v">
+          <span className="v num">
             {messages.in}↓ {messages.out}↑
           </span>
         </div>
@@ -650,7 +684,7 @@ export function PaneRail({ session, git, gitErr, pr, readPr, messages, onShowMes
         <div className="cell meter" title={meterTitle(meter)}>
           <span className="k">Tokens</span>
           <span className="v">
-            {formatTokens(totalTokens(meter.tokens))}
+            <span className="num">{formatTokens(totalTokens(meter.tokens))}</span>
             {meter.window?.sharePct != null && <span className="share"> · ≈{formatShare(meter.window.sharePct)} of 5h</span>}
           </span>
         </div>

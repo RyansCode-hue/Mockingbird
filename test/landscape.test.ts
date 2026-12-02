@@ -21,6 +21,11 @@ import {
   areaKeyOf,
   colsRows,
   emptyLandscape,
+  FOCUS_FOOT,
+  FOCUS_GUTTER,
+  FOCUS_HEAD,
+  FOCUS_PAD,
+  focusRoom,
   fitAreaTo,
   fitView,
   growSpot,
@@ -96,6 +101,15 @@ describe("colsRows and sizeFor", () => {
 
   it("never sizes a terminal below one cell", () => {
     expect(colsRows(4, 4, 7.5, 18)).toEqual({ cols: 1, rows: 1 });
+  });
+
+  it("sizes a focused workspace's terminal to the room its pane leaves: the gutter, its padding, header, strip and footer", () => {
+    const cell = { w: 7.53, h: 21 };
+    for (const [view, strip] of [[{ w: 1306, h: 791 }, 0], [{ w: 1306, h: 878 }, 38], [{ w: 890, h: 678 }, 28]] as const) {
+      const room = { w: view.w - FOCUS_GUTTER - 2 * FOCUS_PAD, h: view.h - strip - FOCUS_HEAD - FOCUS_FOOT };
+      const r = focusRoom(view, strip);
+      expect(colsRows(r.w, r.h, cell.w, cell.h)).toEqual({ cols: Math.floor(room.w / cell.w), rows: Math.floor(room.h / cell.h) });
+    }
   });
 });
 

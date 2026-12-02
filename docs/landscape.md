@@ -264,10 +264,15 @@ together so work and context flow between them.
 
 ## Focus
 
+- **The focused workspace** is a solid rounded pane beside the side bar. Its
+  header carries its tabs (a lone workspace's tab is its title) over a meta line
+  (agent · model · status · branch), and at the right the context meter, its
+  ticket, overlaps, Finish step and ⋯. Its footer is the rail's line.
 - **Pipeline strip.** Focusing a workspace that has wires shows a strip of the
-  chain's steps: upstream, this one, downstream. Each step shows its status;
-  click one, or press ⌥← / ⌥→, to move along the chain. Attached workspaces
-  (shared tree terminals, context links) sit at its right end.
+  chain's steps under its header: upstream, this one, downstream, as pills.
+  Each step shows its status; click one, or press ⌥← / ⌥→, to move along the
+  chain. Attached workspaces (shared tree terminals, context links, dashed)
+  follow the chain, and a feedback loop's round sits at the strip's right end.
   - The strip can be collapsed, and stays collapsed until it's opened again.
   - Workspaces without wires don't show it.
 - **Finish step** is in the focused workspace's header.

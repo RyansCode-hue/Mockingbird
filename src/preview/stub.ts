@@ -61,12 +61,17 @@ import { runStripAudit } from "./stripAudit";
 import { runColourAudit } from "./colourAudit";
 import { runAssistantToolAudit } from "./assistantToolAudit";
 import { openFinishShot } from "./wireNeedsAudit";
-import { AREA_GAP, AREA_HEADER, AREA_PAD, GAP, LandscapeShapeError, WORKSPACE_CHROME, applyPatch, areaKeyOf, colsRows, emptyLandscape, fitAreaTo, kindOf, parseLandscape, parsePatch, placeNew, presetSize, renameAreaPatch, reopenPatch, sameLandscape, stackKeyOf, type Area, type Landscape, type LandscapePatch, type LandscapeProblem, type LandscapeState, type Rect } from "../shared/landscape";
+import { AREA_GAP, AREA_HEADER, AREA_PAD, GAP, LandscapeShapeError, WORKSPACE_CHROME, applyPatch, areaKeyOf, colsRows, emptyLandscape, focusRoom, fitAreaTo, kindOf, parseLandscape, parsePatch, placeNew, presetSize, renameAreaPatch, reopenPatch, sameLandscape, stackKeyOf, type Area, type Landscape, type LandscapePatch, type LandscapeProblem, type LandscapeState, type Rect } from "../shared/landscape";
 
 const w = window as any;
 const calls: { fn: string; args: unknown[] }[] = (w.__mbCalls = []);
 const now = Date.now();
 const min = 60_000;
+/** The size, in colsRows's terms, that holds the terminal of the workspace in focus now (focusRoom), under its strip if it has one. */
+function focusBox(): { w: number; h: number } {
+  const view = document.querySelector<HTMLElement>(".ls-viewport")!;
+  return focusRoom({ w: view.clientWidth, h: view.clientHeight }, document.querySelector<HTMLElement>(".ls-focus .ls-strip")?.offsetHeight ?? 0);
+}
 
 // ---- fixtures ----------------------------------------------------------------
 
@@ -4193,7 +4198,7 @@ if (params.has("termAudit")) {
   const placedSize = (id: string, inFocus: boolean) => {
     const cell = [...(terms()?.values() ?? [])].map((e) => measuredCell(e.term)).find(Boolean);
     const stack = stackKeyOf(sessions.find((x) => x.id === id)!);
-    const box = inFocus ? { w: document.querySelector(".ls-viewport")!.clientWidth, h: document.querySelector(".ls-viewport")!.clientHeight } : stack ? landscape.stacks[stack]?.placement : landscape.workspaces[id];
+    const box = inFocus ? focusBox() : stack ? landscape.stacks[stack]?.placement : landscape.workspaces[id];
     return cell && box ? colsRows(box.w, box.h, cell.w, cell.h) : null;
   };
   // how a terminal sits in its holder, in layout pixels (zoom scales both alike). The pty is sized by the font's cell
@@ -4542,7 +4547,7 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
       mark = resizes().length;
       key(vp(), "Enter");
       await sleep(400);
-      const v = { w: vp().clientWidth, h: vp().clientHeight };
+      const v = focusBox();
       const inFocus = () => !!document.querySelector(".ls-focus .ls-node");
       out.focusOwn = { entered: inFocus(), sent: resizes().slice(mark), want: `s1 ${want("s1", v)}`, keyboard: !!document.activeElement?.closest(".ls-focus .xterm") };
       // Esc typed in its terminal is the terminal's
@@ -4579,7 +4584,18 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
       const ownerSize = sizeOf(NICK_PANE);
       key(vp(), "Enter");
       await sleep(500);
-      const remoteIn = { entered: inFocus(), font: term(NICK_PANE)?.options.fontSize ?? null, size: sizeOf(NICK_PANE) };
+      // how much of its pane's terminal room it fills, scaled at its owner's size: the larger share of the two sides
+      const filled = (() => {
+        const el = term(NICK_PANE)?.element;
+        const holder = el?.parentElement;
+        const screen = el?.querySelector<HTMLElement>(".xterm-screen");
+        if (!holder || !screen) return null;
+        const cs = getComputedStyle(holder);
+        const w = holder.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const h = holder.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+        return { fits: screen.offsetWidth <= w + 1 && screen.offsetHeight <= h + 1, share: Math.round(Math.max(screen.offsetWidth / w, screen.offsetHeight / h) * 100) / 100 };
+      })();
+      const remoteIn = { entered: inFocus(), font: term(NICK_PANE)?.options.fontSize ?? null, size: sizeOf(NICK_PANE), filled };
       key(document.activeElement ?? document.body, "Escape");
       await sleep(400);
       const room = live.remote.find((x) => x.id === NICK_PANE)?.room;
@@ -4600,7 +4616,7 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
       key(document.querySelector(".ls-focus")!, "Escape", { metaKey: true });
       await sleep(500);
       const stack = landscape.stacks["5101/api"].placement;
-      const win = { w: vp().clientWidth, h: vp().clientHeight };
+      const win = focusBox();
       out.stackTab = {
         front,
         left: !inFocus(),

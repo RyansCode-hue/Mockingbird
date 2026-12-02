@@ -208,6 +208,7 @@ export function ContextWarning({ session, brief }: { session: SessionInfo; brief
   if (!w.level && !w.compacting) return null;
   const level = (w.level || b.level || 1) as 1 | 2;
   const tone = level === 2 ? "firm" : "heads";
+  const pct = Math.min(100, Math.round(b.pct));
   return (
     <span className="ctx-chip-wrap">
       <button
@@ -220,7 +221,18 @@ export function ContextWarning({ session, brief }: { session: SessionInfo; brief
           setOpen((o) => !o);
         }}
       >
-        {w.compacting ? "compacting…" : `ctx ${Math.min(100, Math.round(b.pct))}%`}
+        {/* a focused workspace's header draws it as a meter: the bar, and the % without "ctx" (styles.css) */}
+        <span className="ctx-meter" aria-hidden="true">
+          <span style={{ width: `${pct}%` }} />
+        </span>
+        {w.compacting ? (
+          "compacting…"
+        ) : (
+          <>
+            <span className="ctx-k">ctx </span>
+            {pct}%
+          </>
+        )}
       </button>
       {open && (
         <Popover className={`ctx-pop ${tone}`} onClose={() => setOpen(false)} label="Context">

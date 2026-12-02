@@ -154,19 +154,27 @@ export function stepNote(s: Step, side: "up" | "here" | "down"): StepNote {
   const say = (text: string, tone: StepNote["tone"], why?: string): StepNote => ({ text, tone, ...(why ? { why } : {}) });
   if (side === "here") return say(`${e.agent} · ${status} · you're here`, "here");
   const b = s.back;
-  if (b) {
-    const r = b.rounds;
-    const round = r ? ` · ↺ ${Math.min(r.used + (b.gate.state === "ready" ? 1 : 0), r.limit)} of ${r.limit}` : "";
-    if (b.gate.state === "ready") return say(`${b.type === "feedback" ? "changes" : "work"} ready${round}`, "ready", b.gate.why);
-    if (b.gate.state === "blocked") return say(shortWhy(b.gate, b), "blocked", b.gate.why);
-  }
+  const r = loopRound(s);
+  const round = r ? ` · ↺ ${r.at} of ${r.of}` : "";
+  if (b?.gate.state === "ready") return say(`${b.type === "feedback" ? "changes" : "work"} ready${round}`, "ready", b.gate.why);
+  if (b?.gate.state === "blocked") return say(shortWhy(b.gate, b), "blocked", b.gate.why);
   const g = s.hop?.gate;
   if (g?.state === "sent" && side === "up") return say(`${e.agent} · handed on`, "done");
   if (g?.state === "ready") return say("ready to send", "ready", g.why);
   if (g?.state === "sending") return say("sending", "plain");
   if (g?.state === "blocked") return say(g.why === "needs approve" ? "waits for approve" : shortWhy(g, s.hop!), "blocked", g.why);
-  const round = b?.rounds?.used ? ` · ↺ ${b.rounds.used} of ${b.rounds.limit}` : "";
   return say(`${e.agent} · ${status}${round}`, e.where === "open" ? "plain" : "dim");
+}
+
+/**
+ * The round a step's loop (its `back` wire with rounds) is on, as its note counts it: the one its ready changes would
+ * start, else the rounds used so far; null with no loop, or none used and none ready.
+ */
+export function loopRound(s: Step): { at: number; of: number } | null {
+  const r = s.back?.rounds;
+  if (!r) return null;
+  if (s.back!.gate.state === "ready") return { at: Math.min(r.used + 1, r.limit), of: r.limit };
+  return r.used ? { at: r.used, of: r.limit } : null;
 }
 
 /** The sessions the strip can name: those on the landscape, the closed ones with a ghost (or a stack's closed tab), and the closed ones with no place. */

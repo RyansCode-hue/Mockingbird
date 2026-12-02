@@ -86,7 +86,6 @@ export function AreaTree({
   onPick,
   onFocus,
   onStep,
-  onHide,
   menuFor,
   stepMenu,
   areaMenu,
@@ -105,8 +104,6 @@ export function AreaTree({
   onFocus: (s: SessionInfo) => void;
   /** A not-started step's row picked: its card brought into view. */
   onStep: (s: SessionInfo) => void;
-  /** Collapse the tree to the rail (⌘\). */
-  onHide: () => void;
   /** A workspace row's right-click: its workspace's actions (its ⋯'s). */
   menuFor: (s: SessionInfo) => MenuEntry[];
   /** A not-started step's row's right-click: its card's actions. */
@@ -199,9 +196,6 @@ export function AreaTree({
     <div className="area-tree">
       <div className="lt-find">
         <input className="filter" placeholder="Find a workspace" aria-label="Find a workspace" value={filter} onChange={(e) => onFilter(e.target.value)} />
-        <button type="button" className="lt-hide" aria-label="Hide the area tree" title="Hide the area tree (⌘\\)" onClick={onHide}>
-          ⇤
-        </button>
       </div>
       <div className="scroll lt-list" ref={list}>
         <div className="lt-h">Areas</div>

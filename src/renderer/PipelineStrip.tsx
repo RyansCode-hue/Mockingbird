@@ -11,19 +11,20 @@ import { ANSWER_GUARD_MS, keyClick, useHeldOff, useSettledRows } from "./answerG
 import type { ResolvedLayout } from "./landscapeModel";
 import { useWires } from "./WireLayer";
 import { gateContextOf, type WireRoom } from "./wiresModel";
-import { chainOf, noStepNote, stepEnds, stepNote, type Chain, type Hop, type Step, type StripSessions } from "./pipelineChain";
+import { chainOf, loopRound, noStepNote, stepEnds, stepNote, type Chain, type Hop, type Step, type StripSessions } from "./pipelineChain";
 
 /**
- * The pipeline strip (docs/landscape.md, Focus): over a focused workspace that has wires, the chain of steps through it
- * (pipelineChain.ts), each with its status; a click on one, or ⌥← ⌥→, moves along it. Attached workspaces sit at its
- * right end. Folded, it's a thin bar until it's opened again, remembered across launches. The workspace under it
- * reflows: its pty loses the strip's height in rows. The book and each wire's gate are the drawn wires' (WireLayer's
+ * The pipeline strip (docs/landscape.md, Focus): in a focused workspace that has wires, under its header, the chain of
+ * steps through it (pipelineChain.ts) as a row of pills, each with its status; a click on one, or ⌥← ⌥→, moves along
+ * it. Attached workspaces follow the chain (a context link's pill dashed), and the loop's round sits at the right end.
+ * Folded, it's a thin bar until it's opened again, remembered across launches. The workspace reflows: its pty loses
+ * the strip's height in rows. The book and each wire's gate are the drawn wires' (WireLayer's
  * store, wiresModel's gateContextOf), so the strip and the wires never disagree; a book that can't be read shows no
  * strip, and the landscape's banner says why.
  */
 
 /** The strip's height open, and folded: what comes off the focused workspace. */
-export const STRIP_H = 64;
+export const STRIP_H = 38;
 export const STRIP_FOLDED_H = 28;
 export const STRIP_FOLDED_PREF = "mb.pipelineStrip.folded";
 
@@ -213,14 +214,16 @@ const StripView = memo(function StripView({
     <button
       type="button"
       className="ls-strip-toggle"
+      aria-label="Pipeline"
       aria-expanded={!folded}
       data-tip={folded ? "Show the pipeline strip" : "Fold the pipeline strip away (⌥← ⌥→ still move along it)"}
       onClick={onFold}
     >
       <ChevronIcon open={!folded} />
-      Pipeline
     </button>
   );
+  // the loop's round, as the step it comes back from says it
+  const round = [...up, me, ...down].map(loopRound).find(Boolean);
   const stepEl = (s: Step, side: "up" | "here" | "down", kbd: string | null) => {
     const n = stepNote(s, side);
     const title = s.end?.title ?? "A workspace that's gone";
@@ -261,9 +264,9 @@ const StripView = memo(function StripView({
     const gate = hop?.gate.state ?? "idle";
     return (
       <span key={k} className={`ls-strip-arrow ${gate}`} data-wire={hop?.wire}>
-        <svg width={also.length ? 60 : 38} height="20" aria-hidden="true">
-          <path className="line" d={also.length ? "M2 10 C 21 10, 36 10, 56 10" : "M2 10 C 14 10, 22 10, 34 10"} />
-          <path d={also.length ? "M52 6 L57 10 L52 14" : "M30 6 L35 10 L30 14"} />
+        <svg width={also.length ? 60 : 26} height="20" aria-hidden="true">
+          <path className="line" d={also.length ? "M2 10 C 21 10, 36 10, 56 10" : "M2 10 C 9 10, 15 10, 22 10"} />
+          <path d={also.length ? "M52 6 L57 10 L52 14" : "M18 6 L23 10 L18 14"} />
         </svg>
         {also.length > 0 && (
           <button
@@ -353,6 +356,13 @@ const StripView = memo(function StripView({
           )}
         </>
       )}
+      {/* its right end: what the strip says about the whole pipeline */}
+      <div className="ls-strip-end">
+        <span className="ls-strip-round">
+          Pipeline
+          {round && ` · round ${round.at} of ${round.of}`}
+        </span>
+      </div>
       {ctx.menu}
     </div>
   );
