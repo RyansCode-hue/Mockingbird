@@ -36,6 +36,11 @@ function wholeIs(s: string): boolean {
 /** The declarations of every rule that names `selector` exactly, in the stylesheet's order. */
 const declsOf = (selector: string): string[] =>
   [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => selectors(m[1]).includes(selector)).map((m) => m[2]);
+/** The value the cascade ends on for `prop` among the rules naming `selector` exactly (null: none sets it). */
+const lastValue = (selector: string, prop: string): string | null =>
+  declsOf(selector)
+    .flatMap((d) => [...d.matchAll(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, "g"))].map((m) => m[1].trim()))
+    .at(-1) ?? null;
 
 describe("the stylesheet", () => {
   it("colours exactly as many Collaborate seats as rooms hand out", () => {
@@ -113,4 +118,27 @@ describe("the stylesheet", () => {
     }
   });
 
+  it("draws the Dashboard, Council and Settings in the landscape's radii, solid: 16 a card, 22 a panel, 24 a lane of cards", () => {
+    expect(lastValue(".ls-node.card", "border-radius")).toBe("calc(16 * var(--u))");
+    for (const s of [".bcard", ".collab-msg", ".collab-bar"]) {
+      expect(lastValue(s, "border-radius"), s).toBe("16px");
+      expect(lastValue(s, "background"), s).toBe("var(--card)");
+    }
+    for (const s of [".set-body", ".collab-inspector-wrap", ".collab-rooms", ".set-nav"]) expect(lastValue(s, "border-radius"), s).toBe("22px");
+    expect(lastValue(".set-body", "background")).toBe("var(--card)");
+    expect(lastValue(".collab-inspector-wrap", "background")).toBe("var(--card)");
+    // a list or nav down a view's side: the side bar's look, opaque, as nothing in these views scrolls under it
+    for (const s of [".collab-rooms", ".set-nav"]) expect(lastValue(s, "background"), s).toBe("var(--glass-solid)");
+    expect(lastValue(".bcol", "border-radius")).toBe("24px");
+    expect(lastValue(".bcol", "background")).toBe("var(--lane)");
+  });
+
+  it("keeps a view's control styles out of the dialogs it opens, which render inside it off the landscape", () => {
+    const all = [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)].flatMap((m) => selectors(m[1]));
+    const views = all.filter((s) => s.startsWith(":is(.board, .wt-page, .collab, .settings-page)"));
+    expect(views.length).toBeGreaterThan(3);
+    for (const s of views) expect(s, s).toContain(":not(.modal-back *)");
+    // Settings' fields: the last rule for them (glass P4's) stops at a dialog too
+    expect(all.filter((s) => s.startsWith(".set-body input[type=text]") && !s.includes(".team-input")).at(-1)).toContain(":not(.modal-back *)");
+  });
 });

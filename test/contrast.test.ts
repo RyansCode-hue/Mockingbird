@@ -50,6 +50,10 @@ const layered: [string, string][] = [
   ["--fill-waiting", "--bg-pane"], // its header while it waits on you
   ["--fill-blocked", "--bg-pane"], // a blocked work item's card, and the header's blocked filter when on
   ["--fill-blocked", "--bg-pane-header"], // the blocked note in a work item's detail
+  ["--fill-blocked", "--card"], // a blocked work item's card (glass P4: cards are --card)
+  ["--lane", "--canvas"], // a Dashboard column's head on its lane
+  ["--fill-selected", "--glass-solid"], // the lit row in a view's side panel (Council's list, Settings' nav)
+  ["--fill-2", "--canvas"], // your message in a council's discussion
 ];
 const text = ["--text-1", "--text-1-warm", "--text-2", "--text-3", "--text-4", "--amber-ink", "--amber-text", "--amber-text-dim", "--teal-text", "--red", "--git-add", "--git-mod", "--m-0", "--m-1", "--m-2", "--m-3", "--m-4", "--m-5", "--area-red", "--area-green", "--area-brown", "--area-slate"];
 // a tinted chip: its text on its own tint, over the surfaces chips sit on
