@@ -81,7 +81,8 @@ describe.skipIf(!local)("the landscape's wires", () => {
       ["ghost", "idle", true],
       ["pill", "context", false],
     ]);
-    expect(wire(a, "loop")).toMatchObject({ dot: "ready", glow: true, label: { text: "Ready · round 2 of 3", shown: true }, width: 2.2 });
+    // what waits there for your Send: its label is the pill that sends it (S5)
+    expect(wire(a, "loop")).toMatchObject({ dot: "ready", glow: true, label: { text: "Ready · round 2 of 3 · Send", shown: true }, width: 2.2 });
     expect(wire(a, "held")).toMatchObject({ dot: "blocked", label: { text: "needs approve", shown: true }, width: 1.6, dash: "4px, 4px" });
     expect(wire(a, "sending")).toMatchObject({ label: { text: "sending…", shown: true }, width: 1.8, dash: "5px, 4px" });
     expect(wire(a, "sent")).toMatchObject({ label: null, width: 1.5, dash: "none" });
@@ -188,9 +189,11 @@ describe.skipIf(!local)("the landscape's wires", () => {
     expect(a.zoom).toBe(0.13);
     expect(a.wires).toHaveLength(8);
     for (const w of a.wires) {
-      expect(w.label?.shown ?? false).toBe(false);
+      // only the pill of what waits for your Send stays, at every zoom (S5)
+      expect({ id: w.id, label: w.label?.shown ?? false }).toEqual({ id: w.id, label: w.id === "wb-loop" });
       expect(w.dot === null || w.dot === "hidden").toBe(true);
     }
+    expect(wire(a, "loop").label).toMatchObject({ text: "Ready · round 2 of 3 · Send", shown: true });
     expect(wire(a, "sent").width).toBe(1.5);
     expect(wire(a, "loop").width).toBe(2);
     expect(wire(a, "tree").width).toBe(5);

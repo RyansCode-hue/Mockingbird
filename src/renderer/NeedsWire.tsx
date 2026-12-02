@@ -8,6 +8,7 @@ import { pipelinesNow, usePipelines } from "./TicketPipeline";
 import { markMergedQuestion, prLabel, prMergeNote } from "./ticketPipelineModel";
 import { gateContextOf, type WireRoom } from "./wiresModel";
 import { notMine, type NeedsItem, type NeedsWires } from "./needsYouModel";
+import { outcomeLine, outcomeWhy, sendPending, windowSendDeps } from "./sendPending";
 import type { ResolvedLayout } from "./landscapeModel";
 import type { NeedsEnv } from "./workspaceActions";
 import type { WireActs } from "./FinishStep";
@@ -18,12 +19,13 @@ const LANDSCAPE_WAIT_MS = 5_000;
 /**
  * Needs you's wires and pull requests (docs/landscape-wires.md, W5), for main.tsx's tray: the wire book's gates as the
  * landscape draws them (`wires`, for needsItems), each item's acts (`envOf`, for needsActions), what the landscape lends
- * them (`actsRef`: Show, Send, Finish step, which bring the landscape up when it isn't), and Mark merged…'s question
+ * them (`actsRef`: Show and Finish step, which bring the landscape up when it isn't), and Mark merged…'s question
  * (`dialog`).
  *
  * Each act names exactly what its item was drawn about, and does nothing to anything else: a wire's Send sends the
- * pending the item named or nothing (the send popover then shows what's there now); Check now and Mark merged… act on
- * the pull request by its page, and Mark merged… asks first, naming it, and holds while what it asks changes.
+ * pending the item named or nothing (sendPending.ts, wherever the window is: when what waits there now is newer, its
+ * send popover shows it if the landscape is up); Check now and Mark merged… act on the pull request by its page, and
+ * Mark merged… asks first, naming it, and holds while what it asks changes.
  */
 export function useWireNeeds(o: {
   sessions: readonly SessionInfo[];
@@ -33,6 +35,8 @@ export function useWireNeeds(o: {
   say: (text: string) => void;
   /** The landscape brought up: an act on a wire's popover needs it. */
   toLandscape: () => void;
+  /** Whether starting session `s`, a wire's stopped other end, is worth its cost (useCostGate's resume, which may ask). */
+  costOk: (s: SessionInfo) => Promise<boolean>;
 }): { wires: NeedsWires | null; envOf: (item: NeedsItem) => Pick<NeedsEnv, "wire" | "merge" | "finish">; actsRef: React.MutableRefObject<WireActs | null>; dialog: JSX.Element | null } {
   const state = useWires().state;
   const pipelines = usePipelines();
@@ -137,12 +141,24 @@ export function useWireNeeds(o: {
     const promptAt = o.sessions.find((s) => s.id === id)?.promptAt ?? null;
     return !(note?.summary && promptAt !== null && note.summary.at >= promptAt);
   };
+  // the layout and cost question a Send reads when it's clicked, not when its row was drawn
+  const sendEnv = useRef({ layout: o.layout, costOk: o.costOk });
+  sendEnv.current = { layout: o.layout, costOk: o.costOk };
+  /** A wire item's Send: the pending it named, as it is (sendPending); what it came to said; settles with why nothing was sent. */
+  const send = async (id: string, pending: string): Promise<string | null> => {
+    const r = await sendPending(id, pending, windowSendDeps(() => sendEnv.current.layout ?? { tiles: [], ghosts: [] }, (s) => sendEnv.current.costOk(s)));
+    const line = outcomeLine(r);
+    if (line) o.say(line);
+    // what waits there now is newer than the item: its send popover shows it, while the landscape is up to draw it
+    if (r.state === "stale") actsRef.current?.show(id);
+    return outcomeWhy(r);
+  };
   const envOf = (item: NeedsItem): Pick<NeedsEnv, "wire" | "merge" | "finish"> => {
     if (item.wire) {
       const { id, pending, face } = item.wire;
       return {
         wire: {
-          send: face === "ready" ? () => run("send it", (a) => a.send(id, pending)) : null,
+          send: face === "ready" ? () => send(id, pending) : null,
           show: () => void run("show that wire", (a) => a.show(id)),
         },
       };

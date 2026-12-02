@@ -16,13 +16,13 @@ type Typed = Moved & { toReviewer: number; toTester: number };
 interface StripAudit {
   noWires: { focused: string | null; strip: boolean; sent: string | null; want: string };
   noWiresKey: Moved & { note: string | null };
-  wired: { focused: string | null; strip: number | null; termUnder: number; sent: string | null; want: string; keyboard: string };
+  wired: { focused: string | null; strip: number | null; banner: number; termUnder: number; sent: string | null; want: string; keyboard: string };
   steps: string[];
   arrows: string[];
   attached: string[];
   inView: string[];
   fresh: { focused: string | null; heldOff: boolean };
-  fold: { strip: number | null; termUnder: number; sent: string[]; want: string; pref: string | null };
+  fold: { strip: number | null; banner: number; termUnder: number; sent: string[]; want: string; pref: string | null };
   unfold: { strip: number | null; sent: string[]; want: string; pref: string | null };
   inTerminal: Moved;
   byCode: Moved;
@@ -66,7 +66,8 @@ describe.skipIf(!local)("the pipeline strip", () => {
     expect(r.noWires.sent).toBe(r.noWires.want);
     // an arrow there says there's nothing to move along, rather than doing nothing
     expect(r.noWiresKey).toEqual({ keyboard: "terminal s1", focused: "s1", note: "No wires reach this workspace: there's no pipeline to move along", wrote: 0 });
-    expect(r.wired).toMatchObject({ focused: "wb-builder", strip: 38, termUnder: 0, keyboard: "terminal wb-builder" });
+    // Reviewer's changes wait to come in to Builder: the Send banner's one row sits under the strip, over the terminal
+    expect(r.wired).toMatchObject({ focused: "wb-builder", strip: 38, banner: 48, termUnder: 0, keyboard: "terminal wb-builder" });
     expect(r.wired.sent).toBe(r.wired.want);
     expect(r.steps).toEqual(["wb-shape: claude · handed on", "wb-builder: codex · working · you're here", "wb-reviewer: changes ready · ↺ 2 of 3", "wb-tester: waits for approve"]);
     // each wire between steps in its gate's state, as the drawn wires have it
@@ -78,7 +79,7 @@ describe.skipIf(!local)("the pipeline strip", () => {
     expect(r.inViewOn).toEqual(["wb-builder", "wb-reviewer", "wb-tester"]);
     // a click on a step only just shown is let go, the step off a moment
     expect(r.fresh).toEqual({ focused: "wb-builder", heldOff: true });
-    expect(r.fold).toMatchObject({ strip: 28, termUnder: 0, sent: [r.fold.want], pref: "true" });
+    expect(r.fold).toMatchObject({ strip: 28, banner: 48, termUnder: 0, sent: [r.fold.want], pref: "true" });
     expect(r.unfold).toMatchObject({ strip: 38, sent: [r.unfold.want], pref: "false" });
 
     // its keys: never typed into a terminal, never on a frame the user didn't arm

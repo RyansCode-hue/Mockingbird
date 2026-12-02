@@ -1,6 +1,7 @@
 import { latestPr, prAskedState, prNeedsYou, ticketOfSession, type SessionInfo, type TicketPipeline } from "../shared/types";
 import { ROOMS_STARTING, carriesWork, gateOf, isSending, wiresInOrder, type GateContext, type Wire } from "../shared/wires";
 import type { PlanView } from "../shared/plans";
+import type { PipelineView } from "../shared/pipelineApi";
 import type { JoinRequestSummary, TeamRoomSummary } from "../shared/team/types";
 import { TERMINAL_TYPING, type TypingAsk } from "../shared/team/livePanes";
 import { permissionTool, shortReason } from "../shared/phoneAlerts";
@@ -63,6 +64,19 @@ export interface NeedsItem {
   text: string;
   /** The code-like part of `text` to set apart (the tool), or null. */
   code: string | null;
+  /**
+   * The pipeline (steps wires join, pipelines:list) it's in, which the tray groups it under (withPipes); null or absent
+   * when it's in none. Not `pipeline`, which is a ticket's tracker.
+   */
+  pipe?: NeedsPipe | null;
+}
+
+/** A pipeline as Needs you groups items under it: its id and name, and what its header says beside the name. */
+export interface NeedsPipe {
+  id: string;
+  name: string;
+  /** Its ticket and how far it has got: "#5162 · 2 of 7". */
+  note: string;
 }
 
 /** Its kind as the tray's line says it, before the area. */
@@ -331,6 +345,72 @@ export function namedSendRefusal(item: Pick<NeedsItem, "wire">, live: Wire | und
   if (live.pending.id !== item.wire.pending) return "What waits there now is newer than what you were shown: nothing was sent.";
   if (isSending(live)) return "It's on its way already.";
   return null;
+}
+
+// ---- grouped by pipeline ----
+
+/** Which pipeline each step and wire is in, from the pipelines' views (pipelines:get): what Needs you groups by. */
+export interface PipeIndex {
+  session: ReadonlyMap<string, NeedsPipe>;
+  wire: ReadonlyMap<string, NeedsPipe>;
+}
+
+/** The index of `views`' steps and wires, each under its pipeline (a step or wire is in one pipeline at most). */
+export function pipeIndex(views: readonly Pick<PipelineView, "summary" | "steps" | "wires">[]): PipeIndex {
+  const session = new Map<string, NeedsPipe>();
+  const wire = new Map<string, NeedsPipe>();
+  for (const v of views) {
+    const s = v.summary;
+    const pipe: NeedsPipe = { id: s.id, name: s.name, note: [s.ticket ? `#${s.ticket}` : null, `${s.done} of ${s.steps}`].filter(Boolean).join(" · ") };
+    for (const st of v.steps) session.set(st.id, pipe);
+    for (const w of v.wires) wire.set(w.id, pipe);
+  }
+  return { session, wire };
+}
+
+/** The kinds that are a workspace's own, so in its pipeline: a prompt, a question, a typing ask, a turn ended, an Orchestrator's plan. */
+const STEP_KINDS = new Set<NeedsKind>(["permission", "question", "typing", "finished", "plan"]);
+
+/**
+ * Item `i`'s pipeline: a wire's by its wire, a workspace's own by its session. A ticket's, a pull request's and a join
+ * request's are about a ticket or a room, not a step, so they're in none.
+ */
+export function pipeOf(i: NeedsItem, idx: PipeIndex): NeedsPipe | null {
+  if (i.wire) return idx.wire.get(i.wire.id) ?? null;
+  return STEP_KINDS.has(i.kind) && i.session ? (idx.session.get(i.session) ?? null) : null;
+}
+
+/**
+ * `items` (in needsItems' order) with their pipelines, grouped: a pipeline's items together, in order, where its first
+ * one was, and the items in none together where the first of them was. With no pipeline anything's in, the list as it
+ * was. N and ⇧N go through it in this order, as the tray lists it.
+ */
+export function withPipes(items: readonly NeedsItem[], idx: PipeIndex | null): NeedsItem[] {
+  if (!idx) return [...items];
+  const groups = new Map<string, NeedsItem[]>();
+  for (const i of items) {
+    const pipe = pipeOf(i, idx);
+    const key = pipe ? `p:${pipe.id}` : "";
+    const list = groups.get(key) ?? [];
+    list.push(pipe ? { ...i, pipe } : i);
+    groups.set(key, list);
+  }
+  return [...groups.values()].flat();
+}
+
+/**
+ * The tray's groups, from withPipes' items: each run of one pipeline's items under it, and the items in none under
+ * null. No group is drawn with a header when nothing is in a pipeline.
+ */
+export function needsGroups(items: readonly NeedsItem[]): { pipe: NeedsPipe | null; items: NeedsItem[] }[] {
+  const out: { pipe: NeedsPipe | null; items: NeedsItem[] }[] = [];
+  for (const i of items) {
+    const pipe = i.pipe ?? null;
+    const last = out.at(-1);
+    if (last && (last.pipe?.id ?? null) === (pipe?.id ?? null)) last.items.push(i);
+    else out.push({ pipe, items: [i] });
+  }
+  return out;
 }
 
 /** A plan item's face: `ready` to lay out as it stands, or `blocked` (main's checks on the sessions now refuse it). */

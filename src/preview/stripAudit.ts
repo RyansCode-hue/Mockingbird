@@ -159,9 +159,13 @@ export function runStripAudit(env: StripAuditEnv): void {
         mark = env.calls.length;
         await focusOn(B);
         const strip = () => document.querySelector<HTMLElement>(".ls-strip");
-        // how far under the strip's foot the terminal starts: 0, nothing between them
-        const under = () => Math.round((frame()?.querySelector(".ls-term")?.getBoundingClientRect().top ?? 0) - (strip()?.getBoundingClientRect().bottom ?? 0));
-        out.wired = { focused: inFocus(), strip: strip()?.offsetHeight ?? null, termUnder: under(), sent: resizes(B, mark).at(-1) ?? null, want: want(B, STRIP_H), keyboard: keyboard() };
+        // the Send banner under the strip, while Reviewer's changes wait to come in to Builder (S5): its height comes off
+        // the pty's rows too
+        const banner = () => frame()?.querySelector<HTMLElement>(".ls-sendbanner") ?? null;
+        const bannerH = () => banner()?.offsetHeight ?? 0;
+        // how far under the strip's foot (or the banner's under it) the terminal starts: 0, nothing between them
+        const under = () => Math.round((frame()?.querySelector(".ls-term")?.getBoundingClientRect().top ?? 0) - ((banner() ?? strip())?.getBoundingClientRect().bottom ?? 0));
+        out.wired = { focused: inFocus(), strip: strip()?.offsetHeight ?? null, banner: bannerH(), termUnder: under(), sent: resizes(B, mark).at(-1) ?? null, want: want(B, STRIP_H + bannerH()), keyboard: keyboard() };
         out.steps = [...document.querySelectorAll<HTMLElement>(".ls-strip .ls-step")].map((el) => `${el.dataset.step}: ${el.querySelector(".ls-step-n")?.textContent}`);
         out.arrows = [...document.querySelectorAll<HTMLElement>(".ls-strip .ls-strip-arrow")].map((el) => `${el.dataset.wire}: ${[...el.classList].find((c) => c !== "ls-strip-arrow")}`);
         out.attached = [...document.querySelectorAll<HTMLElement>(".ls-strip .ls-attach")].map((el) => el.dataset.step);
@@ -179,11 +183,11 @@ export function runStripAudit(env: StripAuditEnv): void {
         mark = env.calls.length;
         await click(document.querySelector(".ls-strip-toggle"));
         await sleep(300);
-        out.fold = { strip: strip()?.offsetHeight ?? null, termUnder: under(), sent: resizes(B, mark), want: want(B, STRIP_FOLDED_H), pref: pref() };
+        out.fold = { strip: strip()?.offsetHeight ?? null, banner: bannerH(), termUnder: under(), sent: resizes(B, mark), want: want(B, STRIP_FOLDED_H + bannerH()), pref: pref() };
         mark = env.calls.length;
         await click(document.querySelector(".ls-strip-toggle"));
         await sleep(300);
-        out.unfold = { strip: strip()?.offsetHeight ?? null, sent: resizes(B, mark), want: want(B, STRIP_H), pref: pref() };
+        out.unfold = { strip: strip()?.offsetHeight ?? null, sent: resizes(B, mark), want: want(B, STRIP_H + bannerH()), pref: pref() };
 
         // ⌥→ typed in Builder's terminal is the terminal's
         w1 = writes(B);

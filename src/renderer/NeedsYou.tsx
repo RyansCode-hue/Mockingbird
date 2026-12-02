@@ -10,7 +10,7 @@ import { BellIcon } from "./Icons";
 import { ANSWER_GUARD_MS, cameraWait, keyClick, useHeldOff, useSettledRows } from "./answerGuard";
 import { usePersisted } from "./prefs";
 import { shortAreaName } from "./landscapeModel";
-import { KIND_LABEL, dismiss, dismissedFrom, needsByArea, needsItems, needsLabel, shownItems, undismiss, type NeedsItem, type NeedsWires } from "./needsYouModel";
+import { KIND_LABEL, dismiss, dismissedFrom, needsByArea, needsGroups, needsItems, needsLabel, shownItems, undismiss, withPipes, type NeedsItem, type NeedsWires, type PipeIndex } from "./needsYouModel";
 import type { ModelAction } from "./workspaceActions";
 
 /** What the window knows of what needs you: the items shown (not dismissed), how many are dismissed, and each area's count. */
@@ -31,6 +31,8 @@ export interface NeedsYouState {
   pipelineError: string | null;
   /** Why the Orchestrators' held plans couldn't be read, or null: no plans listed then isn't "none". */
   planError: string | null;
+  /** Why the pipelines couldn't be read, or null: the items are all listed then, but none under its pipeline. */
+  pipesError: string | null;
 }
 
 /** Where dismissals are kept between launches (a view preference, never landscape.json). */
@@ -39,7 +41,7 @@ export const DISMISSED_PREF = "mb.needsYou.dismissed";
 /**
  * What needs you (needsYouModel.ts), from the window's sessions and the join requests this install answers, with
  * its dismissals: a Dismiss holds until the item's state changes (a new prompt, another turn ending), kept between
- * launches.
+ * launches. Items in a pipeline (`pipes`, from pipelines:get) are grouped under it (withPipes).
  */
 export function useNeedsYou(
   sessions: readonly SessionInfo[],
@@ -50,12 +52,13 @@ export function useNeedsYou(
   pipelines: { all: Readonly<Record<string, TicketPipeline>>; error: string | null } = { all: {}, error: null },
   wires: NeedsWires | null = null,
   plans: readonly PlanView[] = [],
-  planError: string | null = null
+  planError: string | null = null,
+  pipes: { index: PipeIndex | null; error: string | null } = { index: null, error: null }
 ): NeedsYouState {
   const [saved, setSaved] = usePersisted<unknown>(DISMISSED_PREF, []);
   const list = useMemo(() => dismissedFrom(saved), [saved]);
   const all = needsItems(sessions, asks, areaOf, titleOf, pipelines.all, wires, plans);
-  const items = shownItems(all, list);
+  const items = withPipes(shownItems(all, list), pipes.index);
   // the same items in the same areas give the same counts, so what's memoized on them (the area tree) holds
   const shape = items.map((i) => `${i.sig}@${i.area}`).join("\n");
   const byArea = useMemo(() => needsByArea(items), [shape]);
@@ -79,6 +82,7 @@ export function useNeedsYou(
     joinError,
     pipelineError: pipelines.error,
     planError,
+    pipesError: pipes.error,
   };
 }
 
@@ -147,6 +151,16 @@ export function NeedsYou({
     return { item, acts, settle: `${item.id}|${item.sig}|${acts.map((a) => a.key).join(",")}` };
   });
   const shownRows = rows.map((r) => r.settle).join("\n");
+  // a header over each pipeline's items, by the row it's over; none while nothing is in a pipeline
+  const headAt = new Map<number, NeedsItem["pipe"]>();
+  const groups = needsGroups(state.items);
+  if (groups.some((g) => g.pipe)) {
+    let at = 0;
+    for (const g of groups) {
+      headAt.set(at, g.pipe);
+      at += g.items.length;
+    }
+  }
   // an answered row goes, or changes, once main has it: let go of those no longer shown as they were
   useEffect(() => {
     const shown = new Set(shownRows.split("\n"));
@@ -280,52 +294,75 @@ export function NeedsYou({
                 Couldn't read the Orchestrators' plans: {state.planError}
               </div>
             )}
+            {state.pipesError && n > 0 && (
+              <div className="ny-err" title={state.pipesError} data-err="pipes">
+                Couldn't read the pipelines, so nothing is grouped under one: {state.pipesError}
+              </div>
+            )}
             {!n && !state.joinError && !state.pipelineError && !state.planError && <div className="ny-none">Nothing needs you right now.</div>}
-            {rows.map(({ item, acts, settle }) => {
+            {rows.map(({ item, acts, settle }, i) => {
+              const head = headAt.get(i);
               return (
-                <div key={item.id} className={`ny-item k-${item.kind} ${current === item.id ? "on" : ""}`} data-item={item.id} data-settle={settle}>
-                  <div className="ny-meta">
-                    <span className={`dot sm ${DOT[item.kind]}`} />
-                    <span className="ny-kind" title={item.area === LOOSE_GROUP ? "In no area" : areaTitle(item.area)}>
-                      {item.label ?? KIND_LABEL[item.kind]} · {item.area === LOOSE_GROUP ? "no area" : shortAreaName(item.area, areaTitle(item.area))}
-                    </span>
-                    <span className="ny-age" title={new Date(item.at).toLocaleString()}>
-                      {agoShort(item.at)}
-                    </span>
+                <React.Fragment key={item.id}>
+                  {head !== undefined && (
+                    <div className={`ny-group ${head ? "" : "none"}`} data-pipe={head?.id ?? ""}>
+                      {head ? (
+                        <>
+                          <span className="ny-gsq" aria-hidden="true" />
+                          <span className="ny-gname" title={head.name}>
+                            {head.name}
+                          </span>
+                          {head.note && <span className="ny-gnote">{head.note}</span>}
+                        </>
+                      ) : (
+                        <span className="ny-gname">Not in a pipeline</span>
+                      )}
+                    </div>
+                  )}
+                  <div className={`ny-item k-${item.kind} ${current === item.id ? "on" : ""}`} data-item={item.id} data-pipe={item.pipe?.id ?? undefined} data-settle={settle}>
+                    <div className="ny-meta">
+                      <span className={`dot sm ${DOT[item.kind]}`} />
+                      <span className="ny-kind" title={item.area === LOOSE_GROUP ? "In no area" : areaTitle(item.area)}>
+                        {item.label ?? KIND_LABEL[item.kind]} · {item.area === LOOSE_GROUP ? "no area" : shortAreaName(item.area, areaTitle(item.area))}
+                      </span>
+                      <span className="ny-age" title={new Date(item.at).toLocaleString()}>
+                        {agoShort(item.at)}
+                      </span>
+                    </div>
+                    <div className="ny-text">
+                      {item.code ? (
+                        <>
+                          {item.text.slice(0, item.text.length - item.code.length)}
+                          <code>{item.code}</code>
+                        </>
+                      ) : (
+                        item.text
+                      )}
+                    </div>
+                    <div className="ny-acts">
+                      {acts.map((a) => {
+                        const answer = ANSWERS.has(a.key);
+                        return (
+                          <button
+                            key={a.key}
+                            type="button"
+                            // the main action is filled only where something waits on you to answer it, as design D does;
+                            // an answer, and another act (Show, Mark merged…), is outlined beside it, never filled
+                            className={a.primary ? `ny-go ${DOT[item.kind] === "waiting" ? "fill" : ""}` : answer ? "ny-go ny-answer" : a.key.startsWith("dismiss") ? "ny-dismiss" : "ny-go"}
+                            data-action={a.key}
+                            disabled={a.disabled || busy.has(settle) || heldOff(`${settle}:${a.key}`)}
+                            tabIndex={answer && a.key !== "deny" ? -1 : undefined}
+                            aria-label={answer ? `${a.label}: ${item.text}` : undefined}
+                            title={a.title}
+                            onClick={(e) => (answer ? onAnswer(item, a, settle, e) : a.key === "dismiss" ? onDismiss(item, a, e) : !guarded() && a.onPick())}
+                          >
+                            {a.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="ny-text">
-                    {item.code ? (
-                      <>
-                        {item.text.slice(0, item.text.length - item.code.length)}
-                        <code>{item.code}</code>
-                      </>
-                    ) : (
-                      item.text
-                    )}
-                  </div>
-                  <div className="ny-acts">
-                    {acts.map((a) => {
-                      const answer = ANSWERS.has(a.key);
-                      return (
-                        <button
-                          key={a.key}
-                          type="button"
-                          // the main action is filled only where something waits on you to answer it, as design D does;
-                          // an answer, and another act (Show, Mark merged…), is outlined beside it, never filled
-                          className={a.primary ? `ny-go ${DOT[item.kind] === "waiting" ? "fill" : ""}` : answer ? "ny-go ny-answer" : a.key.startsWith("dismiss") ? "ny-dismiss" : "ny-go"}
-                          data-action={a.key}
-                          disabled={a.disabled || busy.has(settle) || heldOff(`${settle}:${a.key}`)}
-                          tabIndex={answer && a.key !== "deny" ? -1 : undefined}
-                          aria-label={answer ? `${a.label}: ${item.text}` : undefined}
-                          title={a.title}
-                          onClick={(e) => (answer ? onAnswer(item, a, settle, e) : a.key === "dismiss" ? onDismiss(item, a, e) : !guarded() && a.onPick())}
-                        >
-                          {a.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                </React.Fragment>
               );
             })}
           </div>

@@ -15,8 +15,11 @@ import {
   namedSendRefusal,
   needsByArea,
   needsItems,
+  needsGroups,
   needsLabel,
   nextItem,
+  pipeIndex,
+  pipeOf,
   planItems,
   selectionAfter,
   shownItems,
@@ -24,6 +27,7 @@ import {
   targetOf,
   undismiss,
   wireItems,
+  withPipes,
   type NeedsItem,
   type NeedsKind,
   type NeedsLast,
@@ -32,6 +36,7 @@ import {
 } from "../src/renderer/needsYouModel";
 import { needsActions, TAKEN_BACK_WHY } from "../src/renderer/workspaceActions";
 import type { PlanView } from "../src/shared/plans";
+import type { PipelineView } from "../src/shared/pipelineApi";
 
 const MIN = 60_000;
 const NOW = 1_800_000_000_000;
@@ -774,5 +779,69 @@ describe("an Orchestrator's plan's item (W17)", () => {
       ["open", true, gone.no],
       ["dismissRequest", true, gone.no],
     ]);
+  });
+});
+
+describe("grouped by pipeline (S5)", () => {
+  /** A pipeline's view as pipelines:get answers it, as far as Needs you reads it: its summary, its steps' and wires' ids. */
+  const view = (id: string, name: string, ticket: string | null, steps: string[], wires: string[], counts: { steps: number; done: number }) =>
+    ({ summary: { id, name, ticket, ...counts }, steps: steps.map((s) => ({ id: s })), wires: wires.map((w) => ({ id: w })) }) as unknown as PipelineView;
+  const lanes = view("pipe-ln", "Backoffice onto VMs", "5162", ["ask", "done", "reviewer", "builder"], ["w1"], { steps: 7, done: 2 });
+  const org = view("pipe-org", "Org dropdowns", null, ["perm"], [], { steps: 3, done: 1 });
+  const idx = pipeIndex([lanes, org]);
+  const listed = () => needsItems(fixture(), [{ request: request(), room: room() }], areaKeyOf, (s) => s.title, {}, wiresOf({ w1: link("reviewer", "builder", "handoff", { pending: pending("p1") }) }));
+
+  it("names each pipeline by its name, its ticket and how far it has got, for its steps and its wires", () => {
+    expect(idx.session.get("done")).toEqual({ id: "pipe-ln", name: "Backoffice onto VMs", note: "#5162 · 2 of 7" });
+    expect(idx.wire.get("w1")?.id).toBe("pipe-ln");
+    expect(idx.session.get("perm")).toEqual({ id: "pipe-org", name: "Org dropdowns", note: "1 of 3" });
+    expect(idx.session.get("done2")).toBeUndefined();
+  });
+
+  it("puts a wire's item in its wire's pipeline, a workspace's own in its session's, and a ticket's, a pull request's or a join request's in none", () => {
+    const byId = Object.fromEntries(listed().map((i) => [i.id, i]));
+    expect(pipeOf(byId["wire:w1"], idx)?.id).toBe("pipe-ln");
+    expect(pipeOf(byId["s:ask"], idx)?.id).toBe("pipe-ln");
+    expect(pipeOf(byId["s:perm"], idx)?.id).toBe("pipe-org");
+    expect(pipeOf(byId["s:done2"], idx)).toBeNull();
+    expect(pipeOf(byId["join:R5101:lee:" + request().at], idx)).toBeNull();
+    // a ticket's item placed at a step is still the ticket's
+    expect(pipeOf({ ...byId["s:done"], id: "ticket:5162", kind: "ticket", pipeline: { ticket: "5162", request: null } }, idx)).toBeNull();
+    // a wire in no pipeline yet (the views not read since it was made) is in none, whatever its ends are
+    expect(pipeOf({ ...byId["wire:w1"], wire: { id: "w9", pending: "p9", face: "ready" } }, idx)).toBeNull();
+  });
+
+  it("lists a pipeline's items together where its first one was, then the next pipeline's, and the items in none together where the first of them was", () => {
+    const before = listed();
+    expect(before.map((i) => i.id)).toEqual(["s:ask", "wire:w1", "s:perm", `join:R5101:lee:${request().at}`, "s:done2", "s:done"]);
+    const grouped = withPipes(before, idx);
+    expect(grouped.map((i) => [i.id, i.pipe?.id ?? null])).toEqual([
+      ["s:ask", "pipe-ln"],
+      ["wire:w1", "pipe-ln"],
+      ["s:done", "pipe-ln"],
+      ["s:perm", "pipe-org"],
+      [`join:R5101:lee:${request().at}`, null],
+      ["s:done2", null],
+    ]);
+    // each item is the same item: its id and state, so a Dismiss of it holds, and N visits each once
+    expect(new Set(grouped.map((i) => `${i.id}|${i.sig}`))).toEqual(new Set(before.map((i) => `${i.id}|${i.sig}`)));
+    expect(needsGroups(grouped).map((g) => [g.pipe?.name ?? null, g.pipe?.note ?? null, g.items.map((i) => i.id)])).toEqual([
+      ["Backoffice onto VMs", "#5162 · 2 of 7", ["s:ask", "wire:w1", "s:done"]],
+      ["Org dropdowns", "1 of 3", ["s:perm"]],
+      [null, null, [`join:R5101:lee:${request().at}`, "s:done2"]],
+    ]);
+    // N goes through them in the tray's order
+    expect(nextItem(grouped, { session: "ask", area: null }, null, 1)?.id).toBe("wire:w1");
+    expect(nextItem(grouped, { session: "done", area: null }, null, 1)?.id).toBe("s:perm");
+  });
+
+  it("keeps today's list, ungrouped, while nothing is in a pipeline or the pipelines haven't been read", () => {
+    const before = listed();
+    for (const none of [null, pipeIndex([])]) {
+      const same = withPipes(before, none);
+      expect(same.map((i) => i.id)).toEqual(before.map((i) => i.id));
+      expect(same.every((i) => !i.pipe)).toBe(true);
+      expect(needsGroups(same)).toEqual([{ pipe: null, items: same }]);
+    }
   });
 });

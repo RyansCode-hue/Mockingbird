@@ -36,6 +36,8 @@ export interface WireView {
   label: WireLabel | null;
   /** Why it's blocked, whole: the label says it short. */
   why: string | null;
+  /** The message waiting at its gate for a person's Send (readyPending): what its pill's Send sends, or null. */
+  send: string | null;
 }
 
 /**
@@ -141,23 +143,60 @@ export function shortWhy(gate: Gate, w: Pick<Wire, "rounds">): string {
   return why.replace(/^((?:“[^”]*”|[^.:“])*)[.:].*$/s, "$1");
 }
 
+/**
+ * The message wire `w` holds for a person to send, by its gate (gateOf): the pending waiting at a ready gate, or null.
+ * Every one-click Send of a waiting message (the waiting card's, the wire's pill, Needs you's, the focus banner's) is
+ * offered for this, and sends exactly it (sendPending.ts).
+ */
+export const readyPending = (w: Pick<Wire, "pending">, gate: Gate): string | null =>
+  gate.state === "ready" && gate.pendingId && w.pending?.id === gate.pendingId ? gate.pendingId : null;
+
+/** A message waiting at a wire's gate for a person's Send: the wire, the pending, and its ends (session ids). */
+export interface ReadyMessage {
+  wire: string;
+  pending: string;
+  type: WireType;
+  from: string;
+  to: string;
+}
+
+/**
+ * The messages waiting for a person's Send on session `id`'s wires (`links`, the book's), each wire's by `sendOf` (its
+ * gate's readyPending): those going out of it (its finish readied them), then those coming in for it, each in the order
+ * the wires were made. From the book, not from what's drawn: a wire between two tabs of one stack has nowhere to run on
+ * the landscape, and what waits on it still waits for you.
+ */
+export function readyAround(id: string, links: Readonly<Record<string, Wire>>, sendOf: (wire: string, w: Wire) => string | null): { out: ReadyMessage[]; in: ReadyMessage[] } {
+  const out: ReadyMessage[] = [];
+  const into: ReadyMessage[] = [];
+  for (const [wire, w] of wiresInOrder(links)) {
+    if (w.from !== id && w.to !== id) continue;
+    const pending = sendOf(wire, w);
+    if (!pending) continue;
+    const m = { wire, pending, type: w.type, from: w.from, to: w.to };
+    if (w.from === id) out.push(m);
+    else into.push(m);
+  }
+  return { out, in: into };
+}
+
 /** How wire `w`, showing `gate`, is drawn (Inbox.dc.html's states and labels). */
-export function lookOf(w: Wire, gate: Gate): Pick<WireView, "look" | "arrow" | "dot" | "label" | "why"> {
+export function lookOf(w: Wire, gate: Gate): Pick<WireView, "look" | "arrow" | "dot" | "label" | "why" | "send"> {
   const arrow = w.type !== "context" && w.type !== "worktree";
-  if (gate.state === "blocked") return { look: "blocked", arrow, dot: "blocked", label: { text: shortWhy(gate, w), tone: "blocked" }, why: gate.why ?? null };
-  if (w.type === "context") return { look: "context", arrow, dot: null, label: null, why: null };
-  if (w.type === "worktree") return { look: "tree", arrow, dot: null, label: null, why: null };
+  if (gate.state === "blocked") return { look: "blocked", arrow, dot: "blocked", label: { text: shortWhy(gate, w), tone: "blocked" }, why: gate.why ?? null, send: null };
+  if (w.type === "context") return { look: "context", arrow, dot: null, label: null, why: null, send: null };
+  if (w.type === "worktree") return { look: "tree", arrow, dot: null, label: null, why: null, send: null };
   const round = (n: number) => (w.rounds ? ` · round ${n} of ${w.rounds.limit}` : "");
   const loop = w.rounds && w.rounds.used > 0 ? ({ text: `loop ${w.rounds.used} of ${w.rounds.limit}`, tone: "plain" } as const) : null;
   switch (gate.state) {
     case "ready":
-      return { look: "ready", arrow, dot: "ready", label: { text: `Ready${round((w.rounds?.used ?? 0) + 1)}`, tone: "ready" }, why: null };
+      return { look: "ready", arrow, dot: "ready", label: { text: `Ready${round((w.rounds?.used ?? 0) + 1)}`, tone: "ready" }, why: null, send: readyPending(w, gate) };
     case "sending":
-      return { look: "sending", arrow, dot: null, label: { text: "sending…", tone: "quiet" }, why: null };
+      return { look: "sending", arrow, dot: null, label: { text: "sending…", tone: "quiet" }, why: null, send: null };
     case "sent":
-      return { look: "sent", arrow, dot: null, label: gate.placed ? { text: "in its prompt", tone: "quiet" } : loop, why: null };
+      return { look: "sent", arrow, dot: null, label: gate.placed ? { text: "in its prompt", tone: "quiet" } : loop, why: null, send: null };
     default:
-      return { look: "idle", arrow, dot: null, label: loop, why: null };
+      return { look: "idle", arrow, dot: null, label: loop, why: null, send: null };
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PILL_SIZE, resolveLayout } from "../src/renderer/landscapeModel";
-import { LANE_PX, anchorOf, commonReason, curveDistance, defaultChoice, dotPlace, labelHangs, droppedNote, mateWireNote, finishLines, finishedLine, gateContextOf, gateView, mergePrsOf, noChoice, pillBox, plannedLine, plannedShort, shiftedBox, togglePart, translateOf, whose, wireBanners, wireChoices, wireCurve, wireCurves, wireNear, unmovedNote, wireTargets, wireViews, worktreeLine, type WireView } from "../src/renderer/wiresModel";
+import { LANE_PX, anchorOf, commonReason, curveDistance, defaultChoice, dotPlace, labelHangs, droppedNote, mateWireNote, finishLines, finishedLine, gateContextOf, gateView, mergePrsOf, noChoice, pillBox, plannedLine, plannedShort, readyAround, readyPending, shiftedBox, togglePart, translateOf, whose, wireBanners, wireChoices, wireCurve, wireCurves, wireNear, unmovedNote, wireTargets, wireViews, worktreeLine, type WireView } from "../src/renderer/wiresModel";
 import { chainOf, stepEnds, stepNote } from "../src/renderer/pipelineChain";
 import { mergeViewOf } from "../src/main/prWatch";
 import { emptyLandscape, type Landscape } from "../src/shared/landscape";
@@ -118,6 +118,35 @@ describe("what a wire shows", () => {
     expect(view(views, "context")).toMatchObject({ look: "context", arrow: false, label: null });
     expect(view(views, "tree")).toMatchObject({ look: "tree", arrow: false });
     expect(view(views, "looped")).toMatchObject({ look: "idle", label: { text: "loop 2 of 3", tone: "plain" } });
+  });
+
+  it("holds a message for your Send (its pill's) only while it's ready: never on its way, held, sent or idle", () => {
+    expect(view(views, "ready")?.send).toBe("p1");
+    for (const id of ["idle", "held", "sending", "sent", "placed", "context", "tree", "looped"]) expect({ id, send: view(views, id)?.send }).toEqual({ id, send: null });
+  });
+
+  it("says what waits for your Send on a step's wires, by their gates: going out of it, then coming in for it, in the order they were made", () => {
+    const waits = (id: string, over: Partial<Wire> = {}): Partial<Wire> => ({ pending: { id, body: "done", at: 1, flags: [] }, ...over });
+    const state = stateOf({
+      out1: wire("reviewer", "tester", "handoff", waits("p-1")),
+      in1: wire("builder", "reviewer", "handoff", waits("p-2")),
+      going: wire("reviewer", "spike", "handoff", waits("p-3", { delivery: { id: "p-3", state: "queued", at: 2 } })),
+      context: wire("tester", "reviewer", "context"),
+      other: wire("builder", "tester", "handoff", waits("p-4")),
+      // two tabs of one stack: nowhere to run on the landscape, and still waiting for you
+      stacked: wire("docs", "notes", "handoff", waits("p-5")),
+    });
+    const layout = layoutOf();
+    const ctx = gateContextOf(layout, state)!;
+    const sendOf = (id: string, w: Wire) => readyPending(w, gateOf(id, w, ctx));
+    expect(readyAround("reviewer", ctx.links, sendOf)).toEqual({
+      out: [{ wire: "out1", pending: "p-1", type: "handoff", from: "reviewer", to: "tester" }],
+      in: [{ wire: "in1", pending: "p-2", type: "handoff", from: "builder", to: "reviewer" }],
+    });
+    expect(readyAround("docs", ctx.links, sendOf).out.map((m) => m.wire)).toEqual(["stacked"]);
+    expect(readyAround("notes", ctx.links, sendOf).in.map((m) => m.wire)).toEqual(["stacked"]);
+    expect(wireViews(state, layout).map((v) => v.id)).not.toContain("stacked");
+    expect(readyAround("pathways", ctx.links, sendOf)).toEqual({ out: [], in: [] });
   });
 
   it("names a stacked tab at its end, and draws nothing with an end off the landscape or both ends in one tile", () => {

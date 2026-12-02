@@ -77,6 +77,7 @@ export function WorkspaceNode({
   body,
   modelChip,
   strip,
+  banner,
 }: {
   tile: Tile;
   /** A stack's sub-group, shown before its tabs. */
@@ -126,6 +127,8 @@ export function WorkspaceNode({
   modelChip?: React.ReactNode;
   /** In focus, the pipeline strip (PipelineStrip.tsx) under the header, exactly as tall as focusRoom was told. */
   strip?: React.ReactNode;
+  /** In focus, the banner over its terminal (SendBanner.tsx), under the strip; focusRoom is told its height too. */
+  banner?: React.ReactNode;
 }) {
   const s = tile.front;
   const waiting = tile.members.some((m) => m.status === "waiting");
@@ -147,7 +150,7 @@ export function WorkspaceNode({
         // zoomed out, where the gaps between placements are a pixel or two
         { left: `calc(${tile.rect.x}px + var(--ci))`, top: `calc(${tile.rect.y}px + var(--ci))`, width: `calc(${size.w}px - 2 * var(--ci))`, height: `calc(${size.h}px - 2 * var(--ci))` }
       : { left: tile.rect.x, top: tile.rect.y, width: size.w, height: size.h };
-  const rows = focus ? `${FOCUS_HEAD}px${strip ? " auto" : ""} minmax(0, 1fr) ${FOCUS_FOOT}px` : `${WORKSPACE_HEAD}px minmax(0, 1fr) ${WORKSPACE_FOOT}px`;
+  const rows = focus ? `${FOCUS_HEAD}px${strip ? " auto" : ""}${banner ? " auto" : ""} minmax(0, 1fr) ${FOCUS_FOOT}px` : `${WORKSPACE_HEAD}px minmax(0, 1fr) ${WORKSPACE_FOOT}px`;
   const newTab = focus ? actionOf(actions, "newTab") : undefined;
   // A tablist holds only tabs. In focus, where each tab has its ×, the strip is a group holding the × buttons, and an
   // empty tablist owns its tabs by aria-owns.
@@ -359,6 +362,7 @@ export function WorkspaceNode({
             {more}
           </div>
           {strip}
+          {banner}
           <div className="ls-term" style={{ padding: `0 ${FOCUS_PAD}px` }}>
             {body(s, size)}
           </div>

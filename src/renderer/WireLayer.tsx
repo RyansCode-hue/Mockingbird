@@ -6,6 +6,7 @@ import { createIpcStore } from "./ipcStore";
 import type { AnchorBox } from "./Popover";
 import { GHOST_INSET, type Band, type Point } from "./landscapeModel";
 import { dotPlace, endKey, labelHangs, pillBox, shiftedBox, translateOf, wireCurves, wireNear, type LabelPlace, type WireAnchor, type WireCurve, type WireLook, type WireView } from "./wiresModel";
+import { SendButton } from "./SendBanner";
 
 /** The wire book as main last said it (wires:get, then wires:changed), and why it couldn't be read when it couldn't. */
 export interface WiresRead {
@@ -84,9 +85,13 @@ export interface WireLayerHandle {
  * point, and a wire wholly beneath them has its dot beneath them too. The press is the landscape's, and a right-click
  * on a wire, and a click on its dot, are found from where they were last drawn (`wireAt`, `dotAt`). Each label hangs
  * beside its dot; side-by-side wires' labels go to their outer sides (labelHangs).
+ *
+ * A wire holding a message for a person's Send (its view's `send`) has its label as a pill, "Ready · Send", drawn at
+ * every zoom (PipeSend.dc.html): the one thing here besides a gate dot that takes a pointer, whose click sends that
+ * message as it is (`onSend`, sendPending.ts). It takes the keyboard no more than Needs you's Send does.
  */
-export const WireLayer = memo(forwardRef<WireLayerHandle, { views: WireView[]; band: Band; cam: React.MutableRefObject<Camera>; listeners: Set<(c: Camera) => void> }>(function WireLayer(
-  { views, band, cam, listeners },
+export const WireLayer = memo(forwardRef<WireLayerHandle, { views: WireView[]; band: Band; cam: React.MutableRefObject<Camera>; listeners: Set<(c: Camera) => void>; onSend?: (id: string, pending: string) => Promise<string | null> }>(function WireLayer(
+  { views, band, cam, listeners, onSend },
   ref
 ) {
   const svg = useRef<SVGSVGElement>(null);
@@ -304,21 +309,31 @@ export const WireLayer = memo(forwardRef<WireLayerHandle, { views: WireView[]; b
           ))}
         </g>
       </svg>
-      <div ref={labels} className="ls-wire-labels" style={inv} aria-hidden="true">
+      <div ref={labels} className="ls-wire-labels" style={inv}>
         {views.map((v) => (
           <React.Fragment key={v.id}>
-            {v.label && (
-              <span className={`ls-wire-label t-${v.label.tone}`} data-wire={v.id}>
-                {v.label.text}
-              </span>
-            )}
+            {v.label &&
+              (v.send && onSend ? (
+                <SendButton
+                  className={`ls-wire-label ls-wire-pill t-${v.label.tone}`}
+                  data-wire={v.id}
+                  pending={v.send}
+                  label={`${v.label.text} · Send`}
+                  title="Send what waits here as it is: its gate dot (or Preview on the step) shows it first"
+                  onSend={() => onSend(v.id, v.send!)}
+                />
+              ) : (
+                <span className={`ls-wire-label t-${v.label.tone}`} data-wire={v.id} aria-hidden="true">
+                  {v.label.text}
+                </span>
+              ))}
             {v.from.tab && (
-              <span className="ls-wire-tab" data-wire={v.id} data-end="from">
+              <span className="ls-wire-tab" data-wire={v.id} data-end="from" aria-hidden="true">
                 {v.from.tab}
               </span>
             )}
             {v.to.tab && (
-              <span className="ls-wire-tab" data-wire={v.id} data-end="to">
+              <span className="ls-wire-tab" data-wire={v.id} data-end="to" aria-hidden="true">
                 {v.to.tab}
               </span>
             )}

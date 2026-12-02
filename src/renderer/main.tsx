@@ -105,6 +105,8 @@ import type { LayOutReply, LayOutRequest, TemplateBody, TemplateDraft, TemplateL
 import { GAP, LANDSCAPE_FONT, LOOSE_GROUP, areaKeyOf, boundsOf, isWorkspaceTool, own, type Area, type LandscapePatch, type Rect, type Size, type SizePreset, type ToolKind, type ToolWindow as ToolWindowRecord } from "../shared/landscape";
 import { CLOSED_BUSY_WHY, actionOf, closedStatus, areaActions as areaModel, artifactsOf, createActions, ghostActions, ghostsActions, menuOf, needsActions, paneRow, pipelineActions, plannedActions, plannedWhere, takenOverWhy, workspaceActions, type Can, type GhostEnv, type GhostsEnv, type ModelAction, type WorkspaceEnv } from "./workspaceActions";
 import { NeedsYou, useNeedsYou } from "./NeedsYou";
+import { usePipelineViews } from "./pipelineViews";
+import { pipeIndex } from "./needsYouModel";
 import { useWireNeeds } from "./NeedsWire";
 import { currentIndex, goCan, goDismisses, nextItem, selectionAfter, targetOf, typingAsksOf, type NeedsItem, type NeedsLast, type NeedsSel } from "./needsYouModel";
 import { decideTyping } from "./team/Typing";
@@ -3103,8 +3105,10 @@ function App() {
   const askAreaName = (count: number) => new Promise<string | null>((answer) => setAreaNameAsk({ count, answer }));
   // ---- Needs you (S7): the tray, N / ⇧N, and the areas' waiting counts (NeedsYou.tsx, needsYouModel.ts) ----
   // W5: the wires' gates and the pull requests Mockingbird can't follow, with what their items do (NeedsWire.tsx)
-  const wireNeeds = useWireNeeds({ sessions, layout: landscapeLayout, rooms: teamRooms, areaOf: (s) => tileOfSession(s.id)?.area ?? areaKeyOf(s), say: lsSay, toLandscape: () => setTab("sessions") });
-  const needs = useNeedsYou(sessions, joinAsks, (s) => tileOfSession(s.id)?.area ?? areaKeyOf(s), titleOf, teamStatus && isErr(teamStatus) ? teamStatus.error : null, pipelinesRead, wireNeeds.wires, plansRead.plans, plansRead.error);
+  const wireNeeds = useWireNeeds({ sessions, layout: landscapeLayout, rooms: teamRooms, areaOf: (s) => tileOfSession(s.id)?.area ?? areaKeyOf(s), say: lsSay, toLandscape: () => setTab("sessions"), costOk: costGate.resume });
+  const pipeViews = usePipelineViews();
+  const pipes = useMemo(() => ({ index: pipeIndex(pipeViews.views), error: pipeViews.error }), [pipeViews]);
+  const needs = useNeedsYou(sessions, joinAsks, (s) => tileOfSession(s.id)?.area ?? areaKeyOf(s), titleOf, teamStatus && isErr(teamStatus) ? teamStatus.error : null, pipelinesRead, wireNeeds.wires, plansRead.plans, plansRead.error, pipes);
   const needsSel: NeedsSel = { session: selArea ? null : focused, area: selArea };
   // where N and Go there last went, so N moves on from it while the selection is still the one it left
   const needsLast = useRef<NeedsLast | null>(null);

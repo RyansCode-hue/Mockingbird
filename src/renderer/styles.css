@@ -3711,7 +3711,7 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .ls-wm.m-amber path { stroke: var(--amber); }
 .ls-wm.m-green path { stroke: var(--git-add); }
 .ls-wm.m-red path { stroke: var(--red); }
-.ls-viewport:not(.ls-band-live) :is(.ls-wire .glow, .ls-wire-dots, .ls-wire-labels) { display: none; }
+.ls-viewport:not(.ls-band-live) :is(.ls-wire .glow, .ls-wire-dots, .ls-wire-labels > :not(.ls-wire-pill)) { display: none; }
 .ls-viewport:not(.ls-band-live) .ls-wire.lk-ready .line { --sw: 2; }
 .ls-wire-label, .ls-wire-tab {
   position: absolute; box-sizing: border-box; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -3729,6 +3729,40 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 }
 .ls-wire-label.t-plain, .ls-wire-tab { padding: 2px 8px; border: 1px solid var(--line-btn); border-radius: 10px; background: var(--bg-pane-header); color: var(--text-2); }
 .ls-wire-label.t-quiet { padding: 1px 7px; border-radius: 9px; background: var(--bg-app); font-size: 10.5px; color: var(--amber-text); }
+/* S5 (PipeSend.dc.html): a wire holding a message for your Send has its label as a pill that sends it (WireLayer.tsx),
+   at every zoom, the one label that takes a pointer. Amber: it's blocked on you */
+.ls-wire-label.ls-wire-pill { pointer-events: auto; cursor: pointer; border: 0; padding: 2px 10px; border-radius: 999px; font: 600 11.5px/15px var(--ui); box-shadow: 0 4px 14px var(--amber-glow); }
+.ls-wire-label.ls-wire-pill:hover { background: color-mix(in srgb, var(--amber) 88%, var(--text-1)); }
+.ls-wire-label.ls-wire-pill:disabled, .ls-wire-label.ls-wire-pill[aria-disabled="true"] { cursor: default; opacity: .6; }
+/* the waiting card (GhostCard.tsx): a step a message waits for, solid and ringed amber, what waits in amber under its
+   title, then Preview and Send */
+.ls-ghost.waits, .ls-ghost.planned.waits { border-color: transparent; border-style: solid; background: var(--bg-pane); box-shadow: 0 0 0 calc(1.5 * var(--u)) var(--amber), 0 10px 26px var(--amber-glow); opacity: 1; }
+.ls-ghost .lg-send { display: flex; flex-direction: column; gap: calc(6 * var(--u)); }
+.ls-ghost.planned.roomy .lg-send { padding: calc(8 * var(--u)) calc(10 * var(--u)) 0; }
+.ls-ghost .lg-send-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font: 500 calc(11.5 * var(--u))/1.35 var(--ui); color: var(--amber-text); }
+.ls-ghost.compact .lg-send-t { -webkit-line-clamp: 1; }
+.ls-ghost.compact .lg-send { gap: calc(5 * var(--u)); }
+.ls-ghost .lg-send-b { display: flex; gap: calc(6 * var(--u)); }
+.ls-ghost .lg-send-b button { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: calc(24 * var(--u)); padding: 0 calc(10 * var(--u)); border: 0; border-radius: calc(7 * var(--u)); font: 500 calc(11.5 * var(--u)) var(--ui); }
+.ls-ghost .lg-send-b .lg-preview { background: var(--fill-2); color: var(--text-1); }
+.ls-ghost .lg-send-b .lg-preview:hover { background: var(--fill-selected); }
+.ls-ghost .lg-send-b .lg-send-go { padding: 0 calc(12 * var(--u)); background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.ls-ghost .lg-send-b .lg-send-go:hover { background: var(--primary-hover); }
+.ls-ghost .lg-send-b .lg-send-go:disabled, .ls-ghost .lg-send-b .lg-send-go[aria-disabled="true"] { opacity: .55; cursor: default; }
+/* the banner over a focused terminal while its step has a message waiting for your Send (SendBanner.tsx): exactly
+   sendBannerHeight tall, a row per message, as focusRoom is told */
+.ls-sendbanner { box-sizing: border-box; display: flex; flex-direction: column; padding: 0 12px; min-width: 0; }
+.ls-sendbanner .sb-box { box-sizing: border-box; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; border-radius: 12px; background: var(--fill-waiting); }
+.ls-sendbanner .dot { width: 8px; height: 8px; }
+.ls-sendbanner .sb-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12.5px var(--ui); color: var(--text-1); }
+.ls-sendbanner .sb-t b { font-weight: 600; }
+.ls-sendbanner .sb-more { color: var(--text-3); }
+.ls-sendbanner button { flex-shrink: 0; height: 24px; padding: 0 11px; border: 0; border-radius: 8px; font: 500 12px var(--ui); }
+.ls-sendbanner .sb-preview { background: var(--fill-2); color: var(--text-1); }
+.ls-sendbanner .sb-preview:hover { background: var(--fill-selected); }
+.ls-sendbanner .sb-send { padding: 0 13px; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.ls-sendbanner .sb-send:hover { background: var(--primary-hover); }
+.ls-sendbanner .sb-send:disabled, .ls-sendbanner .sb-send[aria-disabled="true"] { opacity: .55; cursor: default; }
 /* a stacked tab that isn't in front, named at its end of the wire, outside the workspace */
 .ls-wire-tab { padding: 1px 7px; font-size: 10.5px; }
 .ls-wire-tab[data-side="left"] { transform: scale(var(--ls-inv, 1)) translate(calc(-100% - 8px), calc(-100% - 4px)); }
@@ -4396,6 +4430,15 @@ button.ls-step:hover { background: var(--fill-selected); }
 .mb-menu.ny-tray .ny-acts button.ny-dismiss { padding: 3px 6px; color: var(--text-3); }
 .mb-menu.ny-tray .ny-acts button.ny-dismiss:hover { color: var(--text-1); background: var(--fill-subtle); }
 .mb-menu.ny-tray .ny-acts button:disabled { opacity: .45; cursor: default; }
+/* S5: items grouped under the pipeline they're in (needsYouModel's withPipes), each group headed by its name, its
+   ticket and how far it has got; the items in none under a quiet header of their own */
+.ny-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-width: 0; padding: 9px 12px 3px; border-top: 1px solid var(--line-med); }
+.ny-list > .ny-group:first-child { border-top: none; }
+.ny-gsq { flex-shrink: 0; width: 9px; height: 9px; border-radius: 3px; background: var(--text-3); }
+.ny-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px var(--ui); color: var(--text-2); }
+.ny-group.none .ny-gname { font-weight: 500; color: var(--text-3); }
+.ny-gnote { flex-shrink: 0; font: 400 11.5px var(--ui); color: var(--text-3); }
+.ny-group + .ny-item { border-top: none; }
 .ny-foot { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 6px 12px; border-top: 1px solid var(--line-med); font: 400 11px var(--ui); color: var(--text-4); }
 .mb-menu.ny-tray .ny-foot button.ny-undo { margin-left: auto; padding: 2px 8px; border-radius: 4px; font: 500 11px var(--ui); color: var(--teal-text); }
 .mb-menu.ny-tray .ny-foot button.ny-undo:hover { background: var(--fill-subtle); }

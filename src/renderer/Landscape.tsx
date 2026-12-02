@@ -122,15 +122,16 @@ import { LandscapeTour } from "./LandscapeTour";
 import { PROBLEM_TITLE, nothingDrawn, sameCamera, tourAreaOf, tourCamera, tourCameraFrom, tourHandleOf, tourSteps, tourWiresTarget, type Box, type EmptyState, type TourTarget } from "./landscapeFirstRun";
 import { readPref, writePref } from "./prefs";
 import { isRemote } from "./team/RoomLive";
-import { namedSendRefusal, typingAsksOf } from "./needsYouModel";
+import { typingAsksOf } from "./needsYouModel";
 import { ANSWER_GUARD_MS, cameraMoved } from "./answerGuard";
 import type { AnchorBox } from "./Popover";
 import { WireLayer, rereadWires, useWires, wiresNow, type WireLayerHandle } from "./WireLayer";
-import { WIRE_TYPE_NAME, commonReason, finishLines, finishedLine, gateContextOf, gateView, mateWireNote, noChoice, plannedLine, plannedShort, shiftedBox, wireBanners, wireChoices, wireCurve, wireTargets, wireViews, type WireChoice, type WireRoom } from "./wiresModel";
+import { WIRE_TYPE_NAME, commonReason, finishLines, finishedLine, gateContextOf, gateView, mateWireNote, noChoice, plannedLine, plannedShort, readyAround, readyPending, shiftedBox, wireBanners, wireChoices, wireCurve, wireTargets, wireViews, type WireChoice, type WireRoom } from "./wiresModel";
 import { WireSettingsPopover, WireTypePicker, type WirePick, type WireSettingsProps } from "./WireMaking";
 import { WirePopover } from "./WirePopover";
 import { FinishStepPopover, type WireActs } from "./FinishStep";
-import { sendAlongWire } from "./wireSend";
+import { outcomeLine, outcomeWhy, sendAlong, sendPending, sessionOnLayout, windowSendDeps } from "./sendPending";
+import { SendBanner, sendBannerHeight, type BannerRow } from "./SendBanner";
 import { startTabDrag, type TabDrag } from "./tabDrag";
 import { usePipelines } from "./TicketPipeline";
 
@@ -1693,6 +1694,11 @@ export function Landscape({
   }, [tourWanted]);
   const wireBook = useWires().state;
   const wireList = useMemo(() => wireViews(wireBook, layout, rooms), [wireBook, layout, rooms]);
+  // the rules' view of what's drawn, which the waiting card and the focus banner read each wire's gate by
+  const gateCtx = useMemo(() => (wireBook ? gateContextOf(layout, wireBook, rooms) : null), [wireBook, layout, rooms]);
+  // the wires' pills send through sendShown as it is when clicked; WireLayer keeps one callback, so it draws only on a change
+  const sendShownRef = useRef<(id: string, pendingId: string) => Promise<string | null>>(async () => null);
+  const pillSend = useCallback((id: string, pendingId: string) => sendShownRef.current(id, pendingId), []);
   // what each column of a chain laid out along its wires is, over it
   const stageList = useMemo(() => stageCaptions(layout, wiresInOrder(wireBook?.book?.links ?? {}).map(([, w]) => w)), [layout, wireBook]);
   // a ticket lane's caption names its ticket by its pipeline's title, else a session's on it; with neither, its number alone
@@ -2468,7 +2474,7 @@ export function Landscape({
             selRefs.current.selectSteps([id]);
             startRef.current({ ...press, kind: "ghost", key: ghostEl.dataset.ghost! });
           }
-        } else if (!node && !win && !card && !t.closest(".ls-hud, .ls-banners, .ls-peek, .ls-ah, .ls-area-title, .ls-area-tools, .ls-area-pill, .ls-switcher, .ls-minimap, .ls-selbar, .ls-note, .ls-empty, .ls-ghost button, .ls-ghost.planned, .ls-insert")) {
+        } else if (!node && !win && !card && !t.closest(".ls-hud, .ls-banners, .ls-peek, .ls-ah, .ls-area-title, .ls-area-tools, .ls-area-pill, .ls-switcher, .ls-minimap, .ls-selbar, .ls-note, .ls-empty, .ls-ghost button, .ls-ghost.planned, .ls-insert, .ls-wire-pill")) {
           // a wire's arrowhead or start, where a ghost or the bare landscape is, grabs that end to move it (not a shared
           // worktree's, whose ends stay); else a closed workspace's ghost, its buttons aside, is dragged as a workspace
           // is (it isn't selected: a click on it is one on the landscape where it lies), and Shift on it adds to the
@@ -2481,7 +2487,7 @@ export function Landscape({
         }
       }
       // a press on the landscape between workspaces gives it the keyboard
-      if (e.button === 0 && !t.closest(".ls-node, .ls-window, .ls-acard, .ls-hud, .ls-banners, .ls-peek, .ls-switcher, .ls-minimap, .ls-selbar, .ls-ghost.planned, .ls-insert, .ls-model")) surface();
+      if (e.button === 0 && !t.closest(".ls-node, .ls-window, .ls-acard, .ls-hud, .ls-banners, .ls-peek, .ls-switcher, .ls-minimap, .ls-selbar, .ls-ghost.planned, .ls-insert, .ls-model, .ls-wire-pill")) surface();
     };
     // Below 75% a terminal on the landscape takes no keys, nor ever one lent to a peek: one that still has the
     // keyboard (it had it as the zoom went down) gives it to the landscape, before xterm sees the key.
@@ -2646,13 +2652,7 @@ export function Landscape({
     return st ? gateContextOf(layoutNow.current, st, roomsNow.current, [], also) : null;
   };
   /** A session on the landscape: a workspace's, a stack's closed tab's, or a ghost's. */
-  const sessionOn = (id: string): SessionInfo | undefined => {
-    for (const t of [...layoutNow.current.tiles, ...layoutNow.current.ghosts]) {
-      const s = t.members.find((m) => m.id === id) ?? t.closed?.find((m) => m.id === id);
-      if (s) return s;
-    }
-    return undefined;
-  };
+  const sessionOn = (id: string): SessionInfo | undefined => sessionOnLayout(layoutNow.current, id);
   const named = (id: string) => {
     const s = sessionOn(id);
     return s ? titleOf(s) : id;
@@ -2879,9 +2879,9 @@ export function Landscape({
    * Wire `id`'s send popover, under its gate dot while that's drawn, else where it's asked for (`at`), else the view's
    * middle. Asked again for the same wire as it has only just opened (its dot double-clicked), it's the one open.
    */
-  const openGate = (id: string, at?: { x: number; y: number }) => {
+  const openGate = (id: string, at?: { x: number; y: number }, atFirst = false) => {
     const r = viewport.current?.getBoundingClientRect();
-    const place = wiresRef.current?.dotOnScreen(id) ?? at ?? (r ? { x: r.left + r.width / 2 - 180, y: r.top + r.height / 3 } : { x: 0, y: 0 });
+    const place = (atFirst ? at : undefined) ?? wiresRef.current?.dotOnScreen(id) ?? at ?? (r ? { x: r.left + r.width / 2 - 180, y: r.top + r.height / 3 } : { x: 0, y: 0 });
     setWireGate((g) => (g && g.id === id && Date.now() - g.opened < ANSWER_GUARD_MS ? g : { id, at: place, n: (g?.n ?? 0) + 1, opened: Date.now() }));
   };
   const gateNow = useRef(wireGate);
@@ -2893,22 +2893,44 @@ export function Landscape({
   /** Only popover `n` closes: an act of an earlier one, ending after another opened, leaves that one be. */
   const closeGate = (n: number) => setWireGate((g) => (g?.n === n ? null : g));
   /**
-   * A person's Send along wire `id`: main first; a stopped other end asks about its cost before it's started (wireSend.ts).
-   * What main notes of a step it started (its ticket's stage not moved) is said.
+   * The send popover's Send along wire `id`, of its text as it stands (changed or not): main first; a stopped other end
+   * asks about its cost before it's started (sendAlong). What main notes of a step it started (its ticket's stage not
+   * moved) is said; why nothing was sent is the popover's to show.
    */
   const sendWire = async (id: string, to: string, pendingId: string, body: string, again: boolean): Promise<string | null> => {
     const b = sessionOn(to);
     const call = again ? window.mb.wiresSendAgain : window.mb.wiresSend;
-    let declined = false;
-    let note: string | undefined;
-    const no = await wireCall("send it", async () => {
-      const r = await sendAlongWire({ send: (start) => call(id, pendingId, body, start ? { start } : undefined), costOk: () => (b && resumeOk ? resumeOk(b) : Promise.resolve(true)) });
-      declined = r === undefined;
-      if (r && !isErr(r) && "state" in r) note = r.note;
-      return r ?? { state: null };
-    });
-    if (note) say(note);
-    return declined ? `Nothing was sent: “${b ? titleOf(b) : named(to)}” stays as it is.` : no;
+    const o = await sendAlong({ send: (start) => call(id, pendingId, body, start ? { start } : undefined), costOk: () => (b && resumeOk ? resumeOk(b) : Promise.resolve(true)), toTitle: b ? titleOf(b) : named(to) });
+    if (o.state === "sent") {
+      if (o.note) say(o.note);
+      return null;
+    }
+    if (o.state === "failed") console.error(`[mockingbird] send it along wire ${id} (${pendingId}): ${o.why}`);
+    else console.warn(`[mockingbird] send it along wire ${id} (${pendingId}): ${o.why}`);
+    return o.why;
+  };
+  /**
+   * A one-click Send of what wire `id` showed waiting (`pendingId`): the waiting card's, the wire's pill and the focus
+   * banner's (sendPending). What it came to is said; when what waits there now isn't what was shown, its send popover
+   * opens on what is. Settles with why nothing was sent, or null.
+   */
+  const sendShown = async (id: string, pendingId: string): Promise<string | null> => {
+    const o = await sendPending(id, pendingId, windowSendDeps(() => layoutNow.current, resumeOk));
+    const line = outcomeLine(o);
+    if (line) say(line);
+    if (o.state === "stale" && wiresNow().state?.book?.links[id]) openGate(id);
+    return outcomeWhy(o);
+  };
+  sendShownRef.current = sendShown;
+  /** Wire `id`'s send popover under `from` (a card's or the focus banner's Preview), not at its gate dot. */
+  const previewGate = (id: string, from: HTMLElement) => {
+    const b = from.getBoundingClientRect();
+    openGate(id, { x: b.left, y: b.bottom + 4 }, true);
+  };
+  /** What waits for your Send on session `id`'s wires: going out of it, then coming in for it (readyAround). */
+  const readyOn = (id: string) => {
+    const ctx = gateCtx;
+    return ctx ? readyAround(id, ctx.links, (wid, w) => readyPending(w, gateOf(wid, w, ctx))) : { out: [], in: [] };
   };
 
   // ---- Finish step (W5): a workspace's step finished by you, from its menu, its focus header or Needs you ----
@@ -2963,22 +2985,6 @@ export function Landscape({
       return `Couldn't ${what}: ${err instanceof Error ? err.message : String(err)}`;
     }
   };
-  /**
-   * A wire item's Send from Needs you: what waits there sent as it is, only while it's still the pending the item named.
-   * Anything else there now (a newer finish, it sent or taken back) sends nothing, and the send popover shows what's
-   * there instead: the item was drawn about what has gone.
-   */
-  const sendNamed = async (id: string, pendingId: string): Promise<string | null> => {
-    // the store's book, not this render's: a finish that has arrived but not been drawn yet is what's there now
-    const w = wiresNow().state?.book?.links[id];
-    const no = namedSendRefusal({ wire: { id, pending: pendingId, face: "ready" } }, w);
-    if (no || !w?.pending) {
-      console.warn(`[mockingbird] Needs you's Send on wire ${id} (${pendingId}) sent nothing: ${no}`);
-      if (w) openGate(id);
-      return no;
-    }
-    return sendWire(id, w.to, pendingId, w.pending.body, false);
-  };
   if (wireActsRef)
     wireActsRef.current = {
       show: (id) => {
@@ -2986,7 +2992,6 @@ export function Landscape({
         openGate(id);
         return null;
       },
-      send: sendNamed,
       finish: (id) => {
         const s = sessionOn(id);
         const c = s ? finishOf(s) : undefined;
@@ -3263,7 +3268,7 @@ export function Landscape({
     return <WorkspaceBar key={`ws:${t.key}`} session={t.front} actions={menuActions(t)} runs={chromeFor(t.front).chips.runCount ?? 0} onFocus={() => enterFocus(t)} place={place(t.rect, "none", within(t))} />;
   };
 
-  const node = (t: Tile, mode: NodeMode, size: Size, strip?: React.ReactNode) => (
+  const node = (t: Tile, mode: NodeMode, size: Size, strip?: React.ReactNode, banner?: React.ReactNode) => (
     <WorkspaceNode
       key={mode === "focus" ? `focus:${t.key}` : t.key}
       tile={t}
@@ -3311,8 +3316,23 @@ export function Landscape({
       body={(s, sz) => body(s, sz, mode === "focus" ? { w: t.rect.w, h: t.rect.h } : null)}
       modelChip={pipeline && !t.front.shell && !isRemote(t.front) && wiredIds.has(t.front.id) ? pipeline.chip(t.front, "running") : undefined}
       strip={strip}
+      banner={banner}
     />
   );
+  /**
+   * The focused workspace's banner over its terminal while messages on its wires wait for your Send (SendBanner): its
+   * own going out, then those coming in for it, a row each; and its height, which comes off its terminal's rows.
+   */
+  const sendBanner = (t: Tile): { el: React.ReactNode; height: number } => {
+    if (isRemote(t.front) || t.front.shell) return { el: null, height: 0 };
+    const r = readyOn(t.front.id);
+    const rows: BannerRow[] = [
+      ...r.out.map((msg): BannerRow => ({ msg, dir: "out", other: named(msg.to), onSend: () => sendShown(msg.wire, msg.pending), onPreview: (el) => previewGate(msg.wire, el) })),
+      ...r.in.map((msg): BannerRow => ({ msg, dir: "in", other: named(msg.from), onSend: () => sendShown(msg.wire, msg.pending), onPreview: (el) => previewGate(msg.wire, el) })),
+    ];
+    return rows.length ? { el: <SendBanner rows={rows} />, height: sendBannerHeight(rows.length) } : { el: null, height: 0 };
+  };
+  const focusBanner = focusTile ? sendBanner(focusTile) : { el: null, height: 0 };
 
   return (
     <div className="ls-wrap">
@@ -3387,10 +3407,12 @@ export function Landscape({
                 +
               </button>
             ))}
-          <WireLayer ref={wiresRef} views={wireList} band={band} cam={cam} listeners={listeners.current} />
+          <WireLayer ref={wiresRef} views={wireList} band={band} cam={cam} listeners={listeners.current} onSend={pillSend} />
           {layout.ghosts.map((g) => {
             const links = wireBook?.book?.links ?? {};
             const needsApprove = (w: string) => wireList.some((v) => v.id === w && v.why === "needs approve");
+            const into = g.stack || isRemote(g.front) ? [] : readyOn(g.front.id).in;
+            const msg = into[0];
             return (
               <GhostCard
                 key={g.key}
@@ -3405,6 +3427,7 @@ export function Landscape({
                 handle={!g.stack && !g.front.shell && !isRemote(g.front)}
                 planned={g.front.planned ? plannedLine(g.front.id, links, (id) => (sessionOn(id) ? named(id) : null), needsApprove) : undefined}
                 plannedShort={g.front.planned ? plannedShort(g.front.id, links, needsApprove) : undefined}
+                waiting={msg ? { msg, from: named(msg.from), more: into.length - 1, onSend: () => sendShown(msg.wire, msg.pending), onPreview: (el) => previewGate(msg.wire, el) } : null}
               />
             );
           })}
@@ -3540,7 +3563,7 @@ export function Landscape({
             tabIndex={-1}
           >
             {/* your own workspace reflows to the pane: the strip's height, under its header, comes off the pty's rows */}
-            {node(focusTile, "focus", focusRoom(vp, strip.height), strip.strip)}
+            {node(focusTile, "focus", focusRoom(vp, strip.height + focusBanner.height), strip.strip, focusBanner.el)}
           </div>
         )}
       </div>

@@ -7,6 +7,21 @@ import { kindLabel } from "./WorkspaceCard";
 import { MoreIcon } from "./Icons";
 import { runCheck } from "./settled";
 import { CLOSED_BUSY_WHY, actionOf, takenOverWhy, usable, type ModelAction } from "./workspaceActions";
+import { SendButton, readyWords } from "./SendBanner";
+import type { ReadyMessage } from "./wiresModel";
+
+/** A message waiting for your Send on a wire into a ghost's session, as its card shows it. */
+export interface GhostWaiting {
+  msg: ReadyMessage;
+  /** The sending step's title. */
+  from: string;
+  /** How many more wait on wires into it besides this one. */
+  more: number;
+  /** Send it as it is (sendPending.ts): settles with why nothing was sent, or null, having said it. */
+  onSend: () => Promise<string | null>;
+  /** Its wire's send popover, under the button pressed. */
+  onPreview: (from: HTMLElement) => void;
+}
 
 /**
  * A closed session's last line, from the output main saved when it closed (sessions:closedOutput): what its ghost
@@ -45,6 +60,10 @@ export function useClosedLine(s: SessionInfo): { line: string | null; error: str
  * open its menu. It's selected as a workspace is (`selected`: the landscape's selection, and its bar). Either kind is
  * dragged as a workspace is (Landscape.tsx), and can show a model chip (`modelChip`) and, where wires are made, the edge
  * handle a wire is dragged from (`handle`).
+ *
+ * A ghost a message waits for (`waiting`: a handoff or feedback ready at a wire's gate into it, PipeSend.dc.html) says
+ * so under its title in amber, ringed amber, with Preview (the wire's send popover) and Send, which sends it as it is
+ * and starts, reopens or resumes the step as main does. That row comes before the rest, so a short ghost keeps it.
  */
 export function GhostCard({
   ghost,
@@ -58,6 +77,7 @@ export function GhostCard({
   modelChip,
   handle = false,
   selected = false,
+  waiting = null,
 }: {
   ghost: GhostView;
   band: Band;
@@ -78,6 +98,8 @@ export function GhostCard({
   handle?: boolean;
   /** A not-started step selected on the landscape. */
   selected?: boolean;
+  /** A message waiting for your Send on a wire into it, or null. */
+  waiting?: GhostWaiting | null;
 }) {
   const s = ghost.front;
   const { line, error } = useClosedLine(s);
@@ -97,7 +119,7 @@ export function GhostCard({
   const prompt = notYet ? s.planned!.prompt?.trim() : undefined;
   return (
     <div
-      className={["ls-ghost", compact ? "compact" : "", notYet ? "planned" : "", notYet && selected ? "selected" : "", notYet && band === "live" ? "roomy" : "", taken ? "taken" : "", gone ? "gone" : "", ghost.hidden ? "hidden" : ""].filter(Boolean).join(" ")}
+      className={["ls-ghost", compact ? "compact" : "", notYet ? "planned" : "", notYet && selected ? "selected" : "", notYet && band === "live" ? "roomy" : "", taken ? "taken" : "", gone ? "gone" : "", waiting ? "waits" : "", ghost.hidden ? "hidden" : ""].filter(Boolean).join(" ")}
       data-ghost={ghost.key}
       data-front={s.id}
       data-area={ghost.area}
@@ -151,6 +173,7 @@ export function GhostCard({
           </button>
           )}
         </div>
+        {waiting && <WaitingRow w={waiting} />}
         {(buttons.length > 0 || forget) && (
           <div className="lg-acts" data-row="acts">
             {buttons.map((a) => (
@@ -174,6 +197,33 @@ export function GhostCard({
         </div>
       </div>
       {handle && !compact && !ghost.stack && <div className="ls-wh" aria-hidden="true" data-tip="Drag to another workspace to wire them" style={{ ["--ls-inv" as string]: inv }} />}
+    </div>
+  );
+}
+
+/** A ghost's waiting message: what it is, in amber, then Preview and Send. */
+function WaitingRow({ w }: { w: GhostWaiting }) {
+  const text = `${readyWords(w.msg, "in", w.from)}${w.more ? ` ${w.more} more ${w.more === 1 ? "waits" : "wait"}.` : ""}`;
+  return (
+    <div className="lg-send" data-row="send" data-wire={w.msg.wire}>
+      <span className="lg-send-t" title={text}>
+        {text}
+      </span>
+      <span className="lg-send-b">
+        <button
+          type="button"
+          className="lg-preview"
+          data-act="preview"
+          title="Its send popover: read it, or change it before it goes"
+          onClick={(e) => {
+            e.stopPropagation();
+            w.onPreview(e.currentTarget);
+          }}
+        >
+          Preview
+        </button>
+        <SendButton className="lg-send-go" pending={w.msg.pending} onSend={w.onSend} title={`Send it as it is: ${text}`} aria-label={`Send: ${text}`} />
+      </span>
     </div>
   );
 }

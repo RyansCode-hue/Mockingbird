@@ -58,6 +58,7 @@ import { runPipelineAudit } from "./pipelineAudit";
 import { runPanelAudit } from "./panelAudit";
 import { WIRE_AREA, acrossBook, boardTemplates, gateBoardBook, gateMerges, gatePipeline, heldWaitsBook, manyWiresBook, placeWireBoard, runWiresAudit, stripBoardBook, stripBoardOf, twinBook, wireBoardBook, wireBoardSessions } from "./wiresAudit";
 import { runStripAudit } from "./stripAudit";
+import { laidLanes, lanesPlaces, lanesRecord, livePipelinesApi, runSendAudit } from "./sendAudit";
 import { runColourAudit } from "./colourAudit";
 import { runAssistantToolAudit } from "./assistantToolAudit";
 import { openFinishShot } from "./wireNeedsAudit";
@@ -137,7 +138,9 @@ for (let i = 1; i <= Number(new URLSearchParams(location.search).get("lsManyClos
 // ?wires=chain|fanout: the board with the pipeline strip's boards' wires added (stripBoardBook), for its strip in focus
 // (?lsFocus=wb-builder)
 const stripBoard = stripBoardOf(new URLSearchParams(location.search).get("wires"));
-const lsWiresQ = new URLSearchParams(location.search).get("lsWires") ?? (stripBoard ? "" : null);
+// S5's ?pipeSend=ready (sendAudit.ts): the lanes plan laid out, its first handoff waiting; it brings ?lsWires&lsPlan=lanes
+const pipeSendQ = new URLSearchParams(location.search).get("pipeSend");
+const lsWiresQ = new URLSearchParams(location.search).get("lsWires") ?? (stripBoard || pipeSendQ !== null ? "" : null);
 const wireBoard = lsWiresQ !== null && !new URLSearchParams(location.search).has("landscapeMany") ? wireBoardSessions(session, WT) : null;
 if (wireBoard) {
   sessions.push(...wireBoard.running);
@@ -9886,7 +9889,7 @@ Object.assign(api, {
 // boardPlan); =room shares that area as a team room's; =gone holds it and then lets it go, as a newer plan would;
 // =council holds a Council's Orchestrator's plan instead, in the Council's own area on no ticket (councilPlan, W18);
 // =lanes an Orchestrator's plan on six tickets, in its own area 5162 (lanesPlan), each ticket's pipeline with its title.
-const lsPlanQ = params.get("lsPlan");
+const lsPlanQ = params.get("lsPlan") ?? (pipeSendQ !== null ? "lanes" : null);
 const planOrch =
   wireBoard && lsPlanQ !== null
     ? lsPlanQ === "council"
@@ -9952,6 +9955,24 @@ if (laidPlan) {
   } else if (!lsCamera) set("mb.landscape.camera", { x: x - 60, y: y - 120, zoom: 0.38 });
   // in view and big enough to read, cards with their headers (the read-only band)
 }
+// ?pipeSend=ready: the lanes plan laid out, a ticket to a row, Pathlight socket's handoff to CST on VMs waiting for your
+// Send (=into: CST running already); the pipelines worked out from it all as main works them out (sendAudit.ts)
+if (pipeSendQ !== null && planOrch && lsPlanQ === "lanes") {
+  const laid = laidLanes(planOrch, session, WT, now, pipeSendQ === "into");
+  sessions.push(...laid.running);
+  planned.push(...laid.planned);
+  wireBook = { ...wireBook, links: { ...wireBook.links, ...laid.links }, notes: { ...wireBook.notes, ...laid.notes } };
+  heldPlans = [];
+  const all = Object.values(landscape.areas);
+  const at = lanesPlaces(planOrch.orchestrator.id, Math.max(0, ...all.map((a) => a.x + a.w)) + AREA_GAP, Math.min(0, ...all.map((a) => a.y)));
+  landscape.areas[planOrch.orchestrator.taskGroup!] = at.area;
+  Object.assign(landscape.workspaces, at.workspaces);
+  if (!lsCamera) set("mb.landscape.camera", at.camera);
+  Object.assign(api, livePipelinesApi(() => ({ landscape, shown: sessions, closed: [...previous, ...planned], book: wireBook, end: wireEnds().end }), lanesRecord(planOrch.orchestrator.id, now)));
+  for (const ev of ["onWiresChanged", "onSessionsChanged"]) on(ev)(() => emit("onPipelinesChanged"));
+}
+// S5: ?landscapeSendAudit=card|pill|needs|banner (with ?pipeSend=ready) works each place's Send (sendAudit.ts) for test/uiSendSurfaces.test.ts
+if (params.has("landscapeSendAudit")) runSendAudit({ calls, waitFor }, params.get("landscapeSendAudit") || "card");
 /** Why a plan id is gone, as main says it to a dialog still open on one. */
 const spentPlans = new Map<string, string>();
 const plansChanged = () => emit("onPlansChanged");
