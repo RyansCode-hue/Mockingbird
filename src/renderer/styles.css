@@ -4817,6 +4817,80 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .pv-edit-bar span { flex: 1; }
 @media (max-width: 1100px) { .pv-aside { width: 320px; } .pv-st { width: 130px; } }
 
+/* ---- a pipeline's unattended run and its recoveries (PipelineRun.tsx, PipeRun.dc.html): the header's switch, sends
+   used, Pause or Resume and Send all ready; the banner while it's stopped for you; the aside's Unattended run panel; a
+   step's ⋯ menu. Amber only where it's stopped for you or an answer is yours to act on ---- */
+.pv-id1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pv-pill { flex-shrink: 0; padding: 2px 9px; border-radius: 999px; font: 600 12px var(--ui); background: var(--fill-subtle); color: var(--text-2); }
+.pv-pill.t-working { background: color-mix(in srgb, var(--teal) 14%, transparent); color: var(--teal-text); }
+.pv-pill.t-you { background: var(--fill-waiting); color: var(--amber-text); }
+.pv-pill.t-failed { background: var(--fill-blocked); color: var(--red); }
+.pv-runsw { display: flex; align-items: center; gap: 8px; font: 500 12.5px var(--ui); color: var(--text-2); white-space: nowrap; }
+.pv-meter { display: flex; align-items: center; gap: 8px; font: 400 12px var(--ui); color: var(--text-3); white-space: nowrap; }
+.pv-mbar { width: 80px; height: 5px; border-radius: 3px; overflow: hidden; background: var(--fill-2); }
+.pv-mbar > span { display: block; height: 100%; background: var(--teal); }
+.pv button.primary.pv-sendall { height: 30px; padding: 0 14px; border-radius: 10px; font: 600 12.5px var(--ui); white-space: nowrap; }
+.pv-banner, .pv-notice {
+  margin: 0 20px 12px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px;
+  background: var(--fill-subtle); font: 400 12.5px/18px var(--ui); color: var(--text-1);
+}
+.pv-banner.t-you, .pv-notice.t-you { background: var(--fill-waiting); }
+.pv-banner.t-failed, .pv-notice.t-failed { background: var(--fill-blocked); }
+.pv-bdot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 4px; background: var(--idle); }
+.pv-banner.t-you .pv-bdot { background: var(--amber); }
+.pv-banner.t-failed .pv-bdot { background: var(--red); }
+.pv-btext { flex: 1; min-width: 0; }
+.pv-btext b { font-weight: 600; }
+.pv-banner button.primary.sm { height: 28px; padding: 0 14px; border-radius: 9px; }
+.pv-banner .pv-btn.sm { height: 28px; border-radius: 9px; }
+.pv-notice { padding: 8px 8px 8px 14px; font-size: 12px; color: var(--text-2); }
+.pv-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pv-notice-x { flex-shrink: 0; width: 22px; height: 22px; padding: 0; border-radius: 6px; color: var(--text-3); }
+.pv-more { flex-shrink: 0; width: 26px; height: 26px; padding: 0; border-radius: 8px; color: var(--text-2); font: 600 13px var(--ui); }
+.pv-more.on, .pv-more:hover { background: var(--fill-2); }
+.pv-runp { padding: 16px 18px; border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 9px; }
+.pv-runp-h { display: flex; align-items: center; justify-content: space-between; min-height: 24px; font: 600 13.5px var(--ui); }
+.pv-runp-row { display: flex; align-items: center; gap: 8px; font: 400 12.5px var(--ui); color: var(--text-2); }
+.pv-runp-row > span:first-child { flex: 1; }
+.pv-runp-v { padding: 3px 9px; border-radius: 7px; background: var(--fill-subtle); font: 400 12px var(--mono); color: var(--text-1); }
+.pv-runp-v.on { padding: 0; background: none; font: 600 12.5px var(--ui); color: var(--teal-text); }
+.pv-budget { width: 76px; box-sizing: border-box; padding: 3px 8px; border-radius: 7px; font: 400 12px var(--mono); text-align: right; }
+.pv-runp-err { font: 400 11.5px var(--ui); color: var(--red); }
+.pv-runp-sub { margin-top: 4px; font: 600 11.5px var(--ui); color: var(--text-3); }
+.pv-stop { display: flex; align-items: center; gap: 9px; font: 400 12.5px var(--ui); color: var(--text-2); }
+.pv-stop input { margin: 0; accent-color: var(--teal); }
+.pv-stop input:disabled { opacity: 1; }
+.pv-runp-note { font: 400 11.5px/16px var(--ui); color: var(--text-3); }
+.pv-runp-acts { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.pv-runp-acts button.primary { height: 30px; padding: 0 14px; border-radius: 9px; font-size: 12.5px; }
+.mb-menu.pv-menu { width: 272px; padding: 6px; border-radius: 14px; }
+.mb-menu.pv-menu [role="menu"] { display: flex; flex-direction: column; }
+.mb-menu.pv-menu button.pv-mi { display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 7px 10px; border-radius: 9px; }
+.mb-menu.pv-menu button.pv-mi:disabled { opacity: .5; }
+.pv-mi-t { font: 500 13px var(--ui); color: var(--text-1); }
+.pv-mi-d { font: 400 11.5px var(--ui); color: var(--text-3); }
+.pv-mf { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+.pv-mf-h { display: flex; align-items: center; gap: 6px; font: 600 13px var(--ui); color: var(--text-1); }
+.mb-menu.pv-menu button.pv-mf-back { width: 22px; height: 22px; padding: 0; text-align: center; font-size: 15px; }
+.pv-mf-note { font: 400 11.5px/1.45 var(--ui); color: var(--text-3); }
+.pv-mf-text { box-sizing: border-box; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border-radius: 9px; font: 400 12px/1.45 var(--ui); }
+.pv-mf-in { box-sizing: border-box; width: 100%; padding: 6px 10px; border-radius: 8px; font: 400 12.5px var(--ui); }
+.pv-mf-row { display: flex; align-items: center; gap: 8px; font: 400 12px var(--ui); color: var(--text-2); }
+.pv-mf-row > span { flex-shrink: 0; width: 48px; }
+.pv-mf-row .mb-select { flex: 1; min-width: 0; }
+.pv-seg { display: flex; padding: 3px; border-radius: 9px; background: var(--fill-subtle); }
+.mb-menu.pv-menu .pv-seg button { flex: 1; padding: 4px 8px; border-radius: 7px; text-align: center; }
+.mb-menu.pv-menu .pv-seg button.on { background: var(--fill-2); color: var(--text-1); font-weight: 500; }
+.pv-mf-acts { display: flex; justify-content: flex-end; }
+.mb-menu.pv-menu .pv-mf-acts button.primary { padding: 5px 12px; border-radius: 8px; text-align: center; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.mb-menu.pv-menu .pv-mf-acts button.primary:disabled { opacity: .45; }
+.pv-menu-err { padding: 4px 6px; }
+/* a list row's unattended run */
+.pipes-run { flex-shrink: 0; padding: 1px 7px; border-radius: 999px; font: 600 10.5px var(--ui); background: var(--fill-subtle); color: var(--text-3); }
+.pipes-run.t-working { background: color-mix(in srgb, var(--teal) 14%, transparent); color: var(--teal-text); }
+.pipes-run.t-you { background: var(--fill-waiting); color: var(--amber-text); }
+.pipes-run.t-failed { background: var(--fill-blocked); color: var(--red); }
+
 /* ---- a pipeline framed on the canvas (PipelineFrames.tsx): dashed in its first area's colour, its label on its top
    edge at the same size on screen at any zoom; behind the cards, and only the label takes a click ---- */
 .pf-frame {

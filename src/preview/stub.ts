@@ -3112,6 +3112,13 @@ const api: Record<string, (...a: any[]) => any> = {
   // pipelines as records (pipelinesStub.ts); with ?lsWires, worked out from what's drawn, as main does (livePipelines.ts)
   ...pipelinesApi(emit, new URLSearchParams(location.search)),
   ...((q) => (wireBoard && !q.has("pipes") ? livePipelinesApi(emit, () => livePipelineWorld(), q.get("lsPlan") === "lanes" && q.has("lsLaid") ? lanesRecord(now) : {}) : {}))(new URLSearchParams(location.search)),
+  // ?pipeRoom: its pipelines are in a team room's area, where main refuses Run unattended and Resume (PipelineRuns)
+  ...(new URLSearchParams(location.search).has("pipeRoom")
+    ? {
+        pipelinesRun: async () => err("This pipeline is in a team room's area, where automatic gates are off and its wires aren't shared with your teammates, so it can't run unattended."),
+        pipelinesResume: async () => err("This pipeline is in a team room's area now, where automatic gates are off, so its run can't go on."),
+      }
+    : {}),
 };
 
 w.mb = new Proxy(api, {
@@ -3480,7 +3487,8 @@ if (params.has("roomSandboxAsk")) waitFor('.team-room [aria-label^="Sandbox this
 }
 // ?view=pipelines: the Pipelines list in the side bar (pipelinesStub's four with ?pipes=list, none with =empty, why not
 // with =broken; with ?lsWires, what's drawn: livePipelines.ts). ?pipeView=<id|first>: that pipeline's view opened from
-// the list (`first`: its first row), and ?pipeEdit its Edit; ?pipeSel=<wire> picks that row in it
+// the list (`first`: its first row), and ?pipeEdit its Edit; ?pipeSel=<wire> picks that row in it. With ?pipeRun=
+// (pipelinesStub.ts) its unattended run; ?pipeRoom refuses running it, as in a team room's area
 // ?lsGoArea=<key>: that area's row in the area tree clicked, which flies there (its header drawn: Stages, its stage)
 if (params.get("lsGoArea")) waitFor(`.area-tree .lt-area[data-area="${CSS.escape(params.get("lsGoArea")!)}"] .lt-head`, (el) => setTimeout(() => el.click(), 600));
 // ?pipeFrame=<id>: that pipeline's row double-clicked, framing it on the canvas
@@ -3496,6 +3504,21 @@ if (view === "pipelines" || params.has("pipeView") || params.has("pipeFrame"))
       if (params.has("pipeEdit")) waitFor('.pv [data-act="edit"]', (b) => b.click());
       const sel = params.get("pipeSel");
       if (sel) waitFor(`.pv-wire[data-wire="${CSS.escape(sel)}"], .pv-step[data-step="${CSS.escape(sel)}"]`, (r) => r.click());
+      // ?pipeMenu=<step>: that step's ⋯ menu open, and ?pipeMenuForm=<item> that item picked (skip, replace, again:
+      // its form); ?pipeRunSetup: Run unattended switched on, its panel asking for a budget, and ?pipeRunStart its Start
+      const menu = params.get("pipeMenu");
+      if (menu)
+        // (a popover closes as the window resizes, which --shot's capture does: a CDP capture keeps it)
+        waitFor(`.pv-step[data-step="${CSS.escape(menu)}"] [data-act="step-menu"]`, (b) => {
+          b.click();
+          const form = params.get("pipeMenuForm");
+          if (form) waitFor(`.pv-menu [data-item="${CSS.escape(form)}"]`, (i) => i.click());
+        });
+      if (params.has("pipeRunSetup"))
+        waitFor('.pv .pv-runsw [role="switch"]', (b) => {
+          b.click();
+          if (params.has("pipeRunStart")) waitFor('.pv [data-act="run-start"]', (s) => s.click());
+        });
     });
   });
 // a sync failing after the window has read them: main pushes the failure as well as answering with it

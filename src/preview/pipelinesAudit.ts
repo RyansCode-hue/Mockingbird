@@ -9,6 +9,8 @@
  * - =frames (same): each frame, and a row's double-click bringing its frame into view;
  * - =strip (same, with ?lsFocus=ln-pathlight): the stage chip at the strip's end opens Stages;
  * - =header: the focus header's chip on a workspace with no wires (?lsFocus=s1), and an area header's Stages.
+ * - =run, =stalled, =menu, =paused, =sendReady, =room: the unattended run's controls and the step recoveries, on
+ *   pipelinesStub.ts's fixtures (?pipeRun=, ?pipeRoom): each says what it works below.
  */
 
 interface Env {
@@ -199,6 +201,185 @@ async function areaAudit(_env: Env, out: Record<string, unknown>): Promise<void>
   out.a5101 = await read("5101");
 }
 
+// ---- the unattended run and its recoveries (PipelineRun.tsx), on pipelinesStub's fixtures (?pipeRun=) -----------
+
+const FIXTURE = "pipe-pv-orch";
+const toneOf = (el: Element | null) => (el ? (/\bt-(\w+)/.exec(el.className)?.[1] ?? null) : null);
+
+async function openFixture(id = FIXTURE): Promise<HTMLElement> {
+  await openList();
+  const r = await until(() => row(id), `${id}'s row`);
+  r.click();
+  return until(() => q(`.pv[data-pipe="${CSS.escape(id)}"] .pv-sheet`) && q(`.pv[data-pipe="${CSS.escape(id)}"]`), "its view");
+}
+
+/** What the view shows of its run now: the switch, sends, buttons, pill, banner, panel, the last answer, and what's amber. */
+function runShown(): Record<string, unknown> {
+  const v = q(".pv")!;
+  const banner = q(".pv-banner", v);
+  const panel = q(".pv-runp", v);
+  const said = q(".pv-notice", v);
+  return {
+    on: q('.pv-runsw [role="switch"]', v)?.getAttribute("aria-checked") === "true",
+    sends: text(q(".pv-meter", v)),
+    buttons: qa(".pv-run button", v).map((b) => b.dataset.act ?? b.getAttribute("role")).filter(Boolean),
+    pill: q(".pv-pill", v) ? { text: text(q(".pv-pill", v)), tone: toneOf(q(".pv-pill", v)) } : null,
+    banner: banner ? { tone: toneOf(banner), lead: text(q(".pv-btext b", banner)), text: text(q(".pv-btext", banner)), buttons: qa("button", banner).map((b) => text(b)) } : null,
+    panel: panel
+      ? {
+          mode: panel.dataset.runPanel,
+          rows: qa(".pv-runp-row", panel).map((r) => text(r)),
+          stops: qa(".pv-stop", panel).map((l) => ({ rule: l.dataset.stop, on: q<HTMLInputElement>("input", l)!.checked, off: q<HTMLInputElement>("input", l)!.disabled })),
+        }
+      : null,
+    said: said ? { text: text(q("span", said)), tone: toneOf(said) } : null,
+    // amber is only what waits on you: what's drawn amber in the view, by where it is
+    amber: qa(".pv .t-you, .pv [data-tone='you']").map((el) => el.dataset.wire ?? el.dataset.step ?? el.className.split(" ")[0]),
+    activity: text(q(".pv-act .pv-act-t", v)),
+    listRun: (() => {
+      const chip = q(`.pipes-row[data-pipe="${FIXTURE}"] .pipes-run`);
+      return chip ? { text: text(chip), tone: toneOf(chip) } : null;
+    })(),
+  };
+}
+
+const clickAct = async (act: string, from: ParentNode = document) => aimed(await until(() => q(`[data-act="${act}"]`, from), `the ${act} control`));
+/** Waits for the view to show what `ok` checks, then reads it. */
+const settle = async (ok: (s: Record<string, any>) => boolean, what: string) => until(() => {
+  const s = runShown();
+  return ok(s) ? s : null;
+}, what);
+
+/** =run: Run unattended turned on (its panel, a bad budget, Start), paused, resumed and turned off. */
+async function runAudit(env: Env, out: Record<string, unknown>): Promise<void> {
+  await openFixture();
+  out.off = runShown();
+  await aimed(q('.pv-runsw [role="switch"]')!);
+  out.setup = await settle((s) => s.panel?.mode === "setup", "the run's setup panel");
+  const budget = q<HTMLInputElement>(".pv-budget")!;
+  out.setupValues = { budget: budget.value, startNotStarted: q<HTMLInputElement>('[data-opt="start-not-started"]')!.checked };
+  typeIn(budget, "0");
+  await sleep(100);
+  out.badBudget = { err: text(q(".pv-runp-err")), startOff: q<HTMLButtonElement>('[data-act="run-start"]')!.disabled };
+  typeIn(budget, "12");
+  await sleep(100);
+  let mark = env.calls.length;
+  await clickAct("run-start");
+  out.running = await settle((s) => s.pill?.text === "Running unattended" && s.panel?.mode === "on", "the run going");
+  out.runCalls = since(env, mark, "pipelinesRun");
+  mark = env.calls.length;
+  await clickAct("pause");
+  out.paused = await settle((s) => s.pill?.text === "Paused", "the run paused");
+  out.pauseCalls = since(env, mark, "pipelinesPause");
+  mark = env.calls.length;
+  await clickAct("resume", q(".pv-run")!);
+  out.resumed = await settle((s) => s.pill?.text === "Running unattended", "the run going again");
+  out.resumeCalls = since(env, mark, "pipelinesResume");
+  mark = env.calls.length;
+  await aimed(q('.pv-runsw [role="switch"]')!);
+  out.stopped = await settle((s) => !s.on && !s.pill, "the run turned off");
+  out.stopCalls = since(env, mark, "pipelinesStop");
+}
+
+/** =stalled (?pipeRun=stalled, stopped at a failed UAT host): the banner, its Retry, and the run going on. */
+async function stalledAudit(env: Env, out: Record<string, unknown>): Promise<void> {
+  await openFixture();
+  out.before = await settle((s) => !!s.banner, "the stalled banner");
+  const mark = env.calls.length;
+  await aimed(await until(() => q('.pv-banner [data-act="banner-retry"]'), "the banner's Retry"));
+  out.after = await settle((s) => !!s.said, "what Retry said");
+  out.retryCalls = since(env, mark, "pipelinesRetry");
+}
+
+async function openMenu(step: string): Promise<HTMLElement> {
+  await aimed(await until(() => q(`.pv-step[data-step="${CSS.escape(step)}"] [data-act="step-menu"]`), `${step}'s ⋯`));
+  return until(() => q(".pv-menu"), "the step menu");
+}
+const pick = async (item: string) => aimed(await until(() => q(`.pv-menu [data-item="${item}"]`), `the menu's ${item}`));
+
+/**
+ * =menu (?pipeRun=stalled): a step's ⋯ menu and each of its recoveries on steps other than the one the run stopped
+ * at, so each leaves the run stopped and says why; then Run again on another ticket.
+ */
+async function menuAudit(env: Env, out: Record<string, unknown>): Promise<void> {
+  await openFixture();
+  const menu = await openMenu("pv-cst");
+  out.items = qa(".pv-mi", menu).map((b) => ({ item: b.dataset.item, t: text(q(".pv-mi-t", b)), d: text(q(".pv-mi-d", b)) }));
+  // Retry
+  let mark = env.calls.length;
+  await pick("retry");
+  out.retry = { calls: since(env, mark, "pipelinesRetry"), shown: await settle((s) => !!s.said, "what Retry said"), menuOpen: !!q(".pv-menu") };
+  // Skip, which asks what the next steps are told
+  await openMenu("pv-prod");
+  await pick("skip");
+  const area = await until(() => q<HTMLTextAreaElement>('.pv-menu [data-form="skip"] textarea'), "Skip's summary");
+  out.skipOffEmpty = q<HTMLButtonElement>('.pv-menu [data-act="skip"]')!.disabled;
+  typeIn(area, "Production host is done by hand: carry on with the data move.");
+  await sleep(100);
+  mark = env.calls.length;
+  await clickAct("skip", q(".pv-menu")!);
+  out.skip = { calls: since(env, mark, "pipelinesSkip"), shown: await settle((s) => /counts as done/.test(s.said?.text ?? ""), "what Skip said") };
+  // Replace with another agent
+  await openMenu("pv-writers");
+  await pick("replace");
+  await until(() => q('.pv-menu [data-form="replace"]'), "Replace's form");
+  out.replaceOffUnchanged = q<HTMLButtonElement>('.pv-menu [data-act="replace"]')!.disabled;
+  await aimed(q('.pv-menu [data-agent="codex"]')!);
+  out.replaceNote = text(q(".pv-menu .pv-mf-note"));
+  mark = env.calls.length;
+  await clickAct("replace", q(".pv-menu")!);
+  out.replace = { calls: since(env, mark, "pipelinesReplace"), shown: await settle((s) => !!s.said && !q(".pv-menu"), "what Replace said") };
+  // Run again on another ticket
+  await openMenu("pv-orch");
+  await pick("again");
+  const input = await until(() => q<HTMLInputElement>('.pv-menu [data-form="again"] input'), "Run again's ticket");
+  typeIn(input, "#5170");
+  await sleep(100);
+  mark = env.calls.length;
+  await clickAct("again", q(".pv-menu")!);
+  out.again = { calls: since(env, mark, "pipelinesRunAgain"), shown: await settle((s) => /5170/.test(s.said?.text ?? ""), "what Run again said") };
+  out.activity = qa(".pv-act .pv-act-t").slice(0, 5).map((el) => text(el));
+}
+
+/** =paused (?pipeRun=paused): a recovery leaves a run you paused stopped, and says why, amber. */
+async function pausedAudit(env: Env, out: Record<string, unknown>): Promise<void> {
+  await openFixture();
+  out.before = runShown();
+  await openMenu("pv-uat");
+  const mark = env.calls.length;
+  await pick("rerun");
+  out.after = await settle((s) => !!s.said, "what Re-run said");
+  out.calls = since(env, mark, "pipelinesRetry");
+}
+
+/** =sendReady: Send all ready sends exactly what's shown, and is off while a message is being edited. */
+async function sendReadyAudit(env: Env, out: Record<string, unknown>): Promise<void> {
+  await openFixture();
+  const btn = await until(() => q<HTMLButtonElement>('[data-act="send-ready"]'), "Send all ready");
+  out.label = text(btn);
+  await clickAct("edit-message");
+  await until(() => q(".pv-msg-edit"), "the message being edited");
+  out.whileEditing = { off: btn.disabled, tip: btn.dataset.tip };
+  await clickAct("edit-message");
+  await until(() => !q(".pv-msg-edit") && !btn.disabled, "the edits undone");
+  const mark = env.calls.length;
+  await aimed(btn);
+  out.shown = await settle((s) => !!s.said, "what Send all ready said");
+  out.calls = since(env, mark, "pipelinesSendReady");
+  out.after = { button: !!q('[data-act="send-ready"]'), amber: runShown().amber };
+}
+
+/** =room (?pipeRoom): Run unattended refused in a team room's area, the reason said, its panel left open. */
+async function roomAudit(env: Env, out: Record<string, unknown>): Promise<void> {
+  await openFixture();
+  await aimed(q('.pv-runsw [role="switch"]')!);
+  await until(() => q('[data-act="run-start"]'), "Start");
+  const mark = env.calls.length;
+  await clickAct("run-start");
+  out.shown = await settle((s) => !!s.said, "the refusal");
+  out.calls = since(env, mark, "pipelinesRun");
+}
+
 export function runPipelinesAudit(env: Env, part: string): void {
   const report = (out: unknown) => {
     const tag = document.createElement("script");
@@ -219,6 +400,12 @@ export function runPipelinesAudit(env: Env, part: string): void {
       else if (part === "strip") await stripAudit(env, out);
       else if (part === "header") await headerAudit(env, out);
       else if (part === "area") await areaAudit(env, out);
+      else if (part === "run") await runAudit(env, out);
+      else if (part === "stalled") await stalledAudit(env, out);
+      else if (part === "menu") await menuAudit(env, out);
+      else if (part === "paused") await pausedAudit(env, out);
+      else if (part === "sendReady") await sendReadyAudit(env, out);
+      else if (part === "room") await roomAudit(env, out);
       else throw new Error(`there's no part ${part}`);
     } catch (err) {
       out.error = err instanceof Error ? err.message : String(err);

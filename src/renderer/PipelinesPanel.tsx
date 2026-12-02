@@ -4,7 +4,7 @@ import { createIpcStore } from "./ipcStore";
 import { StageChip } from "./TicketPipeline";
 import { StageNext, type StageForm } from "./StageNext";
 import { CloseIcon } from "./Icons";
-import { alsoIn, groupPipelines, listLine, percentOf, type ListArea } from "./pipelineViewModel";
+import { alsoIn, groupPipelines, listLine, percentOf, runPill, type ListArea } from "./pipelineViewModel";
 import { plural } from "../shared/format";
 
 /** The pipelines as main lists them (pipelines:list), and why the last read failed; `list` null until one has come. */
@@ -127,6 +127,7 @@ export function PipelinesPanel(p: PipelinesPanelProps) {
             {g.pipelines.map((x) => {
               const also = alsoIn(x, p.areaTitle);
               const accent = p.accent(x.areas[0] ?? "");
+              const run = runPill(x.run);
               return (
                 <button
                   key={x.id}
@@ -141,6 +142,11 @@ export function PipelinesPanel(p: PipelinesPanelProps) {
                   <span className="pipes-r1">
                     <span className="pipes-ink" aria-hidden="true" />
                     <span className="pipes-name">{x.name}</span>
+                    {run && (
+                      <span className={`pipes-run t-${run.tone}`} data-run-state={x.run?.state}>
+                        {run.short}
+                      </span>
+                    )}
                     {x.needsYou > 0 && (
                       <span className="pipes-needs" title={[x.waits ? `${plural(x.waits, "handoff")} ready for you` : null, x.asks ? `${plural(x.asks, "step")} asking you something` : null].filter(Boolean).join(" · ")}>
                         {x.needsYou}

@@ -62,10 +62,12 @@ export function livePipelinesApi(emit: Emit, world: () => LiveWorld, seed: Recor
 
 /**
  * The laid-out lanes' record (`?lsWires&lsPlan=lanes&lsLaid`): named and from the Orchestrator's plan on #5162, with
- * pipelinesStub's "Backoffice onto VMs" history on its sessions (ln-…) and wires (lw…).
+ * pipelinesStub's "Backoffice onto VMs" history on its sessions (ln-…) and wires (lw…). Its handoff readied at a gate
+ * that asks is "ready", as main records one now.
  */
 export function lanesRecord(now: number): Record<string, PipelineRecord> {
   const v = JSON.parse(JSON.stringify(pipelineFixtures(now)[0]).replaceAll('"pv-', '"ln-').replaceAll('"pvw', '"lw')) as PipelineView;
+  v.activity = v.activity.map((a) => (a.kind === "handoff" && a.state === "held" && !a.automatic ? { ...a, state: "ready" } : a));
   return {
     "pipe-ln-orch": {
       name: v.summary.name,

@@ -10,6 +10,12 @@ import {
   groupPipelines,
   listLine,
   progressLine,
+  readyItems,
+  recoveredLine,
+  runBanner,
+  runPill,
+  sendsLine,
+  sentReadyLine,
   sheetRows,
   shownFor,
   stepState,
@@ -18,6 +24,7 @@ import {
   type Tone,
   type WireRow,
 } from "../src/renderer/pipelineViewModel";
+import { STOP_RULES, type PipelineRun } from "../src/shared/pipelineRuns";
 import { pipelineFixtures } from "../src/preview/pipelinesStub";
 import type { PipelineSummary, StepView, WireView } from "../src/shared/pipelineApi";
 import type { Tile } from "../src/shared/landscapeModel";
@@ -63,6 +70,7 @@ const wire = (gate: Partial<Gate>, over: Partial<WireView> = {}): WireView => ({
   ...over,
 });
 const pending = { id: "p1", body: "Do the next part.", at: NOW, flags: [] };
+const run = (over: Partial<PipelineRun> = {}): PipelineRun => ({ state: "running", budget: 20, used: 6, startNotStarted: true, stops: [...STOP_RULES], ...over });
 
 describe("the run sheet", () => {
   it("lists each step in stage order with the wires out of it after it, a step's context links as one row", () => {
@@ -134,6 +142,18 @@ describe("colour", () => {
     ["a step failed", stepState(step({ status: "failed", exitCode: 2 }), [], NOW).tone, false],
     ["a step not started", stepState(step({ status: "not-started", live: "not started" }), [], NOW).tone, false],
     ["a step idle, unfinished", stepState(step(), [], NOW).tone, false],
+    ["ready at an asking gate, its unattended run sending it", wireState(wire({ state: "ready", pendingId: "p1", run: { pipeline: "x", holds: null } }, { pending }), NOW).tone, false],
+    ["ready at an asking gate, its run paused", wireState(wire({ state: "ready", pendingId: "p1", run: { pipeline: "x", holds: "Its pipeline's unattended run is paused" } }, { pending }), NOW).tone, true],
+    ["ready at an automatic gate, its run stopped for you", wireState(wire({ state: "ready", gate: "automatic", pendingId: "p1", run: { pipeline: "x", holds: "Its pipeline's unattended run has stopped for you" } }, { pending }), NOW).tone, true],
+    ["a run going", runPill(run({ state: "running" }))!.tone, false],
+    ["a run you paused", runPill(run({ state: "paused" }))!.tone, false],
+    ["a run paused as Mockingbird started", runPill(run({ state: "paused", stalled: { why: "Mockingbird quit while it ran, so it's paused" } }))!.tone, true],
+    ["a run stopped on a question", runPill(run({ state: "stalled", stalled: { step: "a", why: "“Coder” asks: Allow Bash?", rule: "asks" } }))!.tone, true],
+    ["a run stopped at a failed step (red)", runPill(run({ state: "stalled", stalled: { step: "a", why: "“Coder” exited with code 1", rule: "fails" } }))!.tone, false],
+    ["a recovery that carried the run on", recoveredLine("“Coder” started again.", { resumed: true }).tone, false],
+    ["a recovery that left the run stopped", recoveredLine("“Coder” started again.", { resumed: false, why: "Its unattended run is paused: it goes on once you resume it" }).tone, true],
+    ["Send all ready, every message sent", sentReadyLine({ sent: [{ wire: "w1", pending: "p1", reply: { state: {} as never } }] }, () => "Tester").tone, false],
+    ["Send all ready, one refused", sentReadyLine({ sent: [{ wire: "w1", pending: "p1", reply: { refused: "It was replaced by something newer." } }] }, () => "Tester").tone, true],
   ];
   it.each(cases)("%s is amber only when it waits on you", (_what, tone, blocked) => {
     expect(tone === "you").toBe(blocked);
@@ -211,5 +231,66 @@ describe("frames", () => {
       { area: "A", rect: { x: -FRAME_PAD.side, y: -FRAME_PAD.top, w: 300 + 2 * FRAME_PAD.side, h: 180 + FRAME_PAD.top + FRAME_PAD.bottom } },
       { area: "B", rect: { x: 1000 - FRAME_PAD.side, y: -FRAME_PAD.top, w: 100 + 2 * FRAME_PAD.side, h: 80 + FRAME_PAD.top + FRAME_PAD.bottom } },
     ]);
+  });
+});
+
+describe("the unattended run", () => {
+  const titleOf = (id: string) => ({ a: "Coder", b: "Tester" })[id];
+
+  it("says why a stopped run stopped, by its rule, and what it offers", () => {
+    expect(runBanner(run(), titleOf)).toBeNull();
+    expect(runBanner(run({ state: "stopped" }), titleOf)).toBeNull();
+    expect(runBanner(run({ state: "stalled", stalled: { step: "a", why: "“Coder” exited with code 1 before it finished its step", rule: "fails" } }), titleOf)).toEqual({
+      tone: "failed",
+      lead: "“Coder” exited with code 1 before it finished its step.",
+      rest: "The unattended run stopped (a step fails or exits): nothing else sends by itself until you retry the step, skip it, or resume the run.",
+      step: "a",
+      retry: true,
+      resume: true,
+    });
+    expect(runBanner(run({ state: "stalled", stalled: { step: "b", why: "“Tester” asks: Allow Bash?", rule: "asks" } }), titleOf)).toMatchObject({
+      tone: "you",
+      rest: "The unattended run stopped (a step asks you something): nothing else sends by itself until you answer it (the run goes on by itself then) or resume the run.",
+      retry: false,
+    });
+    // once its budget is spent only a new budget goes on, whatever stopped it
+    expect(runBanner(run({ state: "stalled", used: 20, stalled: { why: "Its unattended run has used its budget of 20 sends", rule: "budget" } }), titleOf)).toMatchObject({ tone: "you", step: null, resume: false, rest: expect.stringContaining("turn Run unattended on again with a new budget") });
+    // a step that's gone isn't offered
+    expect(runBanner(run({ state: "stalled", stalled: { step: "gone", why: "It failed", rule: "fails" } }), titleOf)).toMatchObject({ step: null, retry: false });
+    expect(runBanner(run({ state: "paused" }), titleOf)).toMatchObject({ tone: "quiet", lead: "Paused.", resume: true });
+    expect(runBanner(run({ state: "paused", stalled: { why: "Mockingbird quit while it ran, so it's paused: it carries on once you resume it" } }), titleOf)).toMatchObject({ tone: "you", lead: "Mockingbird quit while it ran, so it's paused: it carries on once you resume it." });
+  });
+
+  it("says its sends, a recovery's run and Send all ready's answers", () => {
+    expect(sendsLine(run())).toBe("6 of 20 sends");
+    expect(runPill(null)).toBeNull();
+    expect(runPill(run({ state: "stopped" }))).toBeNull();
+    expect(runPill(run())).toEqual({ text: "Running unattended", short: "Running", tone: "working" });
+    expect(recoveredLine("“Coder” started again", null)).toEqual({ text: "“Coder” started again.", tone: "plain" });
+    expect(recoveredLine("“Coder” started again.", { resumed: true }).text).toBe("“Coder” started again. Its unattended run went on.");
+    expect(recoveredLine("“Coder” started again.", { resumed: false, why: "Its unattended run is paused: it goes on once you resume it" }).text).toBe("“Coder” started again. Its unattended run is paused: it goes on once you resume it.");
+    const sent = { state: {} as never };
+    expect(sentReadyLine({ sent: [{ wire: "w1", pending: "p1", reply: sent }, { wire: "w2", pending: "p2", reply: sent }] }, () => "x").text).toBe("Sent all 2.");
+    expect(sentReadyLine({ sent: [{ wire: "w1", pending: "p1", reply: sent }, { wire: "w2", pending: "p2", reply: { refused: "Tester is stopped: resume it first", start: "resume" } }] }, (w) => (w === "w2" ? "Tester" : "x")).text).toBe("Sent 1 of 2. To Tester: Tester is stopped: resume it first.");
+  });
+
+  it("sends all ready exactly the rows that show a Send, each with the pending it showed", () => {
+    expect(readyItems(sheetRows(backoffice, NOW))).toEqual([{ wire: "pvw3", pending: "pvp3" }]);
+    expect(readyItems(sheetRows({ steps: [step({ id: "a" }), step({ id: "b" })], wires: [wire({ state: "ready", gate: "automatic", pendingId: "p1" }, { pending })] }, NOW))).toEqual([]);
+  });
+
+  it("words a run's and a recovery's Activity, naming the step a run's entry gives by id", () => {
+    expect(activityLine({ kind: "run", at: NOW, did: "started", budget: 20 })).toBe("You turned on Run unattended (budget 20 sends).");
+    expect(activityLine({ kind: "run", at: NOW, did: "paused" })).toBe("You paused the unattended run.");
+    expect(activityLine({ kind: "run", at: NOW, did: "stalled", step: "a", why: "“Coder” asks: Allow Bash?" }, titleOf)).toBe("The unattended run stopped at Coder: “Coder” asks: Allow Bash?");
+    expect(activityLine({ kind: "run", at: NOW, did: "carried", step: "b" }, titleOf)).toBe("Tester was answered, so the unattended run went on by itself.");
+    expect(activityLine({ kind: "run", at: NOW, did: "notResumed", step: "a", why: "Its unattended run is paused: it goes on once you resume it" }, titleOf)).toBe(
+      "Coder was recovered, but the unattended run stayed stopped. Its unattended run is paused: it goes on once you resume it."
+    );
+    expect(activityLine({ kind: "run", at: NOW, did: "notResumed", step: "gone", why: "It's paused" })).toBe("A step was recovered, but the unattended run stayed stopped. It's paused.");
+    expect(activityLine({ kind: "recovered", at: NOW, step: "a", title: "Coder", did: "skipped" })).toBe("You skipped Coder: it counts as done and its handoffs are readied.");
+    expect(activityLine({ kind: "recovered", at: NOW, step: "a", title: "Coder", did: "replaced", as: "s9" })).toBe("You replaced Coder with a fresh session.");
+    expect(activityLine({ kind: "recovered", at: NOW, step: "a", title: "Coder", did: "ranAgain", ticket: "5170" })).toBe("You laid it out again on #5170.");
+    expect(activityLine({ kind: "handoff", at: NOW, handoff: "p", wire: "w", from: "a", to: "b", fromTitle: "Coder", toTitle: "Tester", state: "ready" })).toBe("Coder's handoff to Tester is ready. It waits for you.");
   });
 });

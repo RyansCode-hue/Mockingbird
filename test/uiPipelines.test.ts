@@ -129,3 +129,100 @@ describe.skipIf(!local)("Stages everywhere", () => {
     expect(o.dialog).toBe("Stages — #5110");
   });
 });
+
+// The unattended run's controls and the recoveries, on pipelinesStub's fixtures: its first pipeline runs as ?pipeRun=
+// says, and its calls answer as main's PipelineRuns and PipelineRunner do (carryOnAfter included).
+describe.skipIf(!local)("a pipeline's unattended run", () => {
+  it("turns on from its panel with a checked budget and every stop rule shown, then pauses, resumes and turns off", async () => {
+    const o = await audit("run");
+    expect(o.off).toMatchObject({ on: false, pill: null, panel: null, banner: null, buttons: ["switch", "send-ready"] });
+    expect(o.setup.panel.mode).toBe("setup");
+    expect(o.setupValues).toEqual({ budget: "20", startNotStarted: true });
+    expect(o.setup.panel.stops).toEqual(["asks", "rounds", "fails", "budget", "sends"].map((rule) => ({ rule, on: true, off: true })));
+    expect(o.badBudget).toEqual({ err: "A whole number of sends from 1 to 500", startOff: true });
+    expect(o.runCalls).toEqual([["pipe-pv-orch", { budget: 12, startNotStarted: true }]]);
+    expect(o.running).toMatchObject({ on: true, sends: "0 of 12 sends", buttons: ["switch", "pause", "send-ready"], pill: { text: "Running unattended", tone: "working" }, banner: null, listRun: { text: "Running", tone: "working" } });
+    expect(o.running.panel.rows).toEqual(["Send budget0 of 12 sends used", "Start steps that haven't startedOn"]);
+    expect(o.running.activity).toBe("You turned on Run unattended (budget 12 sends).");
+    expect(o.pauseCalls).toEqual([["pipe-pv-orch"]]);
+    // paused by you: quiet, as nothing waits on you that you didn't ask for
+    expect(o.paused).toMatchObject({ pill: { text: "Paused", tone: "quiet" }, banner: { tone: "quiet", lead: "Paused." }, buttons: ["switch", "resume", "send-ready"], listRun: { text: "Paused", tone: "quiet" } });
+    expect(o.resumeCalls).toEqual([["pipe-pv-orch"]]);
+    expect(o.resumed).toMatchObject({ pill: { text: "Running unattended" }, activity: "The unattended run went on." });
+    expect(o.stopCalls).toEqual([["pipe-pv-orch"]]);
+    expect(o.stopped).toMatchObject({ on: false, pill: null, panel: null, listRun: null, activity: "Run unattended was turned off." });
+    // amber only where you must act: the handoff waiting for your Send, never the run's own controls
+    for (const s of [o.off, o.running, o.paused, o.resumed, o.stopped]) expect(s.amber).toEqual(["pvw3"]);
+  });
+
+  it("says why a stalled run stopped, by its rule, and its Retry carries the run on", async () => {
+    const o = await audit("stalled", "pipeRun=stalled");
+    expect(o.before.pill).toEqual({ text: "Stalled", tone: "failed" });
+    expect(o.before.banner).toEqual({
+      tone: "failed",
+      lead: "“UAT host” exited with code 1 before it finished its step.",
+      text: "“UAT host” exited with code 1 before it finished its step. The unattended run stopped (a step fails or exits): nothing else sends by itself until you retry the step, skip it, or resume the run.",
+      buttons: ["Open UAT host", "Retry"],
+    });
+    expect(o.retryCalls).toEqual([["pipe-pv-orch", "pv-uat", "retry"]]);
+    expect(o.after.said).toEqual({ text: "“UAT host” started again as a fresh conversation in its folder, told what it was told before, with its wires. Its unattended run went on.", tone: "plain" });
+    expect(o.after).toMatchObject({ pill: { text: "Running unattended" }, banner: null });
+  });
+
+  it("offers each recovery on a step's ⋯ menu, and says why the run stays stopped for another step", async () => {
+    const o = await audit("menu", "pipeRun=stalled");
+    expect(o.items.map((i: any) => i.t)).toEqual(["Retry", "Re-run from here", "Skip and continue…", "Replace step with…", "Run again on another ticket…", "Open"]);
+    const other = "Its unattended run stopped for “UAT host”, which still needs you: it goes on once that's dealt with, or once you resume it.";
+    expect(o.retry.calls).toEqual([["pipe-pv-orch", "pv-cst", "retry"]]);
+    expect(o.retry.shown.said).toEqual({ text: `“CST on VMs” started again as a fresh conversation in its folder, told what it was told before, with its wires. ${other}`, tone: "you" });
+    expect(o.retry.menuOpen).toBe(false);
+    // Skip asks what the next steps are told in its place
+    expect(o.skipOffEmpty).toBe(true);
+    expect(o.skip.calls).toEqual([["pipe-pv-orch", "pv-prod", "Production host is done by hand: carry on with the data move."]]);
+    expect(o.skip.shown.said).toEqual({ text: `Production host counts as done, and its handoffs are readied. ${other}`, tone: "you" });
+    // Replace: nothing to send until something changes; another agent is a fresh session taking its wires
+    expect(o.replaceOffUnchanged).toBe(true);
+    expect(o.replaceNote).toBe("A fresh Codex session in its folder, told what it was told before, takes its wires.");
+    expect(o.replace.calls).toEqual([["pipe-pv-orch", "pv-writers", { agent: "codex", model: null }]]);
+    expect(o.replace.shown.said.tone).toBe("you");
+    expect(o.again.calls).toEqual([["pipe-pv-orch", "5170"]]);
+    expect(o.again.shown.said).toEqual({ text: "Laid out “Backoffice onto VMs” again on #5170.", tone: "plain" });
+    expect(o.again.shown.pill).toEqual({ text: "Stalled", tone: "failed" });
+    expect(o.activity).toEqual([
+      "You laid it out again on #5170.",
+      `Writers stop was recovered, but the unattended run stayed stopped. ${other}`,
+      "You replaced Writers stop.",
+      `Production host was recovered, but the unattended run stayed stopped. ${other}`,
+      "You skipped Production host: it counts as done and its handoffs are readied.",
+    ]);
+  });
+
+  it("leaves a run you paused stopped after a recovery, and says so in amber", async () => {
+    const o = await audit("paused", "pipeRun=paused");
+    expect(o.calls).toEqual([["pipe-pv-orch", "pv-uat", "rerun"]]);
+    expect(o.after.said).toEqual({ text: "“UAT host” started again as a fresh conversation in its folder, told what it was told before, with its wires. Its unattended run is paused: it goes on once you resume it.", tone: "you" });
+    expect(o.after.pill).toEqual({ text: "Paused", tone: "quiet" });
+    expect(o.after.activity).toBe("UAT host was recovered, but the unattended run stayed stopped. Its unattended run is paused: it goes on once you resume it.");
+    expect(o.before.amber).toEqual(["pvw3"]);
+    expect(o.after.amber).toEqual(["pv-notice", "pvw3"]);
+  });
+
+  it("sends all ready, exactly the messages shown, and not while one is being edited", async () => {
+    const o = await audit("sendReady");
+    expect(o.label).toBe("Send all ready (1)");
+    expect(o.whileEditing).toEqual({ off: true, tip: "Send or undo your edited message first: Send all ready sends each message as it waits" });
+    expect(o.calls).toEqual([["pipe-pv-orch", [{ wire: "pvw3", pending: "pvp3" }]]]);
+    expect(o.shown.said).toEqual({ text: "Sent.", tone: "plain" });
+    expect(o.after).toEqual({ button: false, amber: [] });
+  });
+
+  it("says why it can't run unattended in a team room's area, and keeps its panel open", async () => {
+    const o = await audit("room", "pipeRoom");
+    expect(o.calls).toEqual([["pipe-pv-orch", { budget: 20, startNotStarted: true }]]);
+    expect(o.shown.said).toEqual({
+      text: "Run unattended didn't turn on: This pipeline is in a team room's area, where automatic gates are off and its wires aren't shared with your teammates, so it can't run unattended.",
+      tone: "failed",
+    });
+    expect(o.shown).toMatchObject({ on: false, pill: null, panel: { mode: "setup" } });
+  });
+});

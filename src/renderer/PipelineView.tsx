@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isErr, type IpcResult, type TicketPipeline } from "../shared/types";
-import { PIPELINE_NAME_MAX, type PipelineRenamed, type PipelineView as View } from "../shared/pipelineApi";
+import { PIPELINE_NAME_MAX, type PipelineRenamed, type RunOptions, type RunReply, type PipelineView as View } from "../shared/pipelineApi";
 import { StageChip } from "./TicketPipeline";
 import { CloseIcon } from "./Icons";
 import { useEscape } from "./useEscape";
 import { useArrivalGuard } from "./answerGuard";
-import { activityLine, clock, DOT_COLOUR, firstToSend, originLine, percentOf, progressLine, sheetRows, shownFor, TONE_COLOUR, type SheetRow, type WireRow } from "./pipelineViewModel";
+import { activityLine, clock, DOT_COLOUR, firstToSend, originLine, percentOf, progressLine, readyItems, recoveredLine, runBanner, runOn, runPill, sentReadyLine, sheetRows, shownFor, TONE_COLOUR, type SheetRow, type WireRow } from "./pipelineViewModel";
+import { pipeCall, RunBannerView, RunControls, RunPanel, SaidLine, StepMenu, type Said } from "./PipelineRun";
 
 /** Pipeline `id` as main has it now (pipelines:get), read again whenever the pipelines may have changed. */
 export function usePipelineView(id: string): { view: View | null; error: string | null } {
@@ -64,8 +65,8 @@ export interface PipelineViewProps {
  * tickets' stages, its progress, and its run sheet: each step in stage order with its state, model and the wires out of
  * it, each wire's state beside it. A wire row selected shows, at the side, the message waiting there (Edit message,
  * Send: exactly what's shown, through the landscape's send path) or the last that went along it; a step's, its start
- * prompt. Under that, what happened (Activity). Edit shows the step editing the old Pipeline window had. The header
- * leaves room for the run's own controls (`.pv-run`), which come with unattended runs.
+ * prompt. Under that, what happened (Activity). Edit shows the step editing the old Pipeline window had. Its unattended
+ * run's controls, banner and panel, and each step's ⋯ recoveries, are PipelineRun.tsx's.
  */
 export function PipelineView(p: PipelineViewProps) {
   const { view, error } = usePipelineView(p.id);
@@ -86,6 +87,41 @@ export function PipelineView(p: PipelineViewProps) {
   const [sending, setSending] = useState<string | null>(null);
   const [said, setSaid] = useState<{ text: string; bad: boolean } | null>(null);
   const guard = useArrivalGuard(p.id);
+  // the run's controls: which one is answering, what the last said, the panel turning it on, a step's ⋯ menu
+  const [busy, setBusy] = useState<string | null>(null);
+  const [runSaid, setRunSaid] = useState<Said | null>(null);
+  const [setup, setSetup] = useState(false);
+  const [menu, setMenu] = useState<{ step: string; anchor: HTMLElement } | null>(null);
+  const going = useRef(false);
+  /** One run control at a time: `f`'s answer said, a failure as `failed`; settles with whether it went. */
+  const control = async (what: string, f: () => Promise<Said | null | { error: string }>, failed: string): Promise<boolean> => {
+    if (going.current) return false;
+    going.current = true;
+    setBusy(what);
+    setRunSaid(null);
+    try {
+      const r = await f();
+      if (r && "error" in r) {
+        setRunSaid({ text: `${failed}: ${r.error}`, tone: "failed" });
+        return false;
+      }
+      setRunSaid(r);
+      return true;
+    } catch (err) {
+      console.error(`[mockingbird] the pipeline view's ${what} on ${p.id}:`, err);
+      setRunSaid({ text: `${failed}: ${err instanceof Error ? err.message : String(err)}`, tone: "failed" });
+      return false;
+    } finally {
+      going.current = false;
+      setBusy(null);
+    }
+  };
+  /** A pipelines:run/pause/resume/stop answer: said only when it couldn't be saved, as the run's state shows the rest. */
+  const runReply = async (f: () => Promise<RunReply | { error: string }>): Promise<Said | null | { error: string }> => {
+    const r = await f();
+    if ("error" in r) return r;
+    return r.unsaved ? { text: `Done, but it holds only until Mockingbird quits: ${r.unsaved}`, tone: "you" } : null;
+  };
 
   const send = async (s: NonNullable<WireRow["send"]>) => {
     const body = draft && draft.wire === s.wire && draft.pending === s.pending ? draft.body : s.body;
@@ -126,6 +162,43 @@ export function PipelineView(p: PipelineViewProps) {
     );
 
   const s = view.summary;
+  const id = s.id;
+  const titleOf = (step: string) => view.steps.find((x) => x.id === step)?.title;
+  const banner = runBanner(s.run, titleOf);
+  const pill = runPill(s.run);
+  const ready = readyItems(rows).length;
+  const nameOfWire = (wire: string) => rows.find((r): r is WireRow => r.kind === "wire" && r.wires.includes(wire))?.to ?? "a step";
+  // exactly the messages shown with a Send, each with the pending it showed: a newer one there is refused, not sent
+  const sendReady = () => {
+    const items = readyItems(rows);
+    void control(
+      "send-ready",
+      async () => {
+        const r = await pipeCall(`Send all ready in pipeline ${id}`, () => window.mb.pipelinesSendReady(id, items));
+        return "error" in r ? r : sentReadyLine(r, nameOfWire);
+      },
+      "Nothing was sent"
+    );
+  };
+  const switchRun = (on: boolean) => {
+    if (on) return setSetup(true);
+    setSetup(false);
+    void control("stop", () => runReply(() => pipeCall(`turning off pipeline ${id}'s run`, () => window.mb.pipelinesStop(id))), "Run unattended wasn't turned off");
+  };
+  const startRun = (o: RunOptions) =>
+    void control("run", () => runReply(() => pipeCall(`turning on pipeline ${id}'s run`, () => window.mb.pipelinesRun(id, o))), "Run unattended didn't turn on").then((ok) => ok && setSetup(false));
+  const pause = () => void control("pause", () => runReply(() => pipeCall(`pausing pipeline ${id}'s run`, () => window.mb.pipelinesPause(id))), "It wasn't paused");
+  const resume = () => void control("resume", () => runReply(() => pipeCall(`resuming pipeline ${id}'s run`, () => window.mb.pipelinesResume(id))), "It didn't resume");
+  const retry = (step: string) =>
+    void control(
+      "retry",
+      async () => {
+        const r = await pipeCall(`retry ${step} in pipeline ${id}`, () => window.mb.pipelinesRetry(id, step, "retry"));
+        return "error" in r ? r : recoveredLine(r.said, r.run);
+      },
+      `${titleOf(step) ?? "Its step"} wasn't retried`
+    );
+  const menuStep = menu ? view.steps.find((x) => x.id === menu.step) : undefined;
   const lanes = s.tickets.length > 1 ? s.tickets : [];
   const areaTicket = s.areas[0] ? p.areaTicket(s.areas[0]) : null;
   const ticket = areaTicket ?? (s.ticket ? { id: s.ticket, title: p.stages[s.ticket]?.title ?? "" } : null);
@@ -141,7 +214,14 @@ export function PipelineView(p: PipelineViewProps) {
     <section className={`pv ${error ? "stale" : ""}`} aria-label={`Pipeline: ${s.name}`} data-pipe={s.id}>
       <header className="pv-head">
         <div className="pv-id">
-          <PipelineName id={s.id} name={s.name} named={s.named} />
+          <div className="pv-id1">
+            <PipelineName id={s.id} name={s.name} named={s.named} />
+            {pill && (
+              <span className={`pv-pill t-${pill.tone}`} data-run-state={s.run?.state}>
+                {pill.text}
+              </span>
+            )}
+          </div>
           <span className="pv-origin">{originLine(s)}</span>
         </div>
         <div className="pv-tickets">
@@ -160,8 +240,17 @@ export function PipelineView(p: PipelineViewProps) {
               )}
         </div>
         <span className="pv-gap" />
-        {/* the run's own controls (unattended runs) go here */}
-        <div className="pv-run" data-slot="run-controls" />
+        <RunControls
+          run={s.run}
+          ready={ready}
+          busy={busy}
+          sendReadyWhyOff={editing ?"Send or undo your edited message first: Send all ready sends each message as it waits" : null}
+          canResume={!!banner?.resume}
+          onSwitch={switchRun}
+          onPause={pause}
+          onResume={resume}
+          onSendReady={sendReady}
+        />
         <div className="pv-show" role="group" aria-label="Show it">
           <button type="button" className="on" aria-pressed="true">
             Run sheet
@@ -183,6 +272,8 @@ export function PipelineView(p: PipelineViewProps) {
         </span>
         <span>{progressLine(s, now)}</span>
       </div>
+      {banner && <RunBannerView b={banner} title={banner.step ? (titleOf(banner.step) ?? null) : null} busy={busy} onOpen={() => banner.step && p.onReveal(banner.step)} onRetry={() => banner.step && retry(banner.step)} onNewBudget={() => setSetup(true)} />}
+      {runSaid && <SaidLine said={runSaid} onDismiss={() => setRunSaid(null)} />}
       {error && (
         <div className="pv-err" role="alert">
           Couldn't read it again: {error}. What's below is how it was.
@@ -191,8 +282,31 @@ export function PipelineView(p: PipelineViewProps) {
       <div className="pv-body">
         <div className="pv-sheet" role="list" aria-label="Its steps, in order, with the wires between them">
           {rows.map((r) => (
-            <SheetLine key={r.kind === "wire" ? `w:${r.key}` : `s:${r.id}`} r={r} on={(r.kind === "wire" ? r.key : r.id) === selected} sending={r.kind === "wire" && sending === r.key} onPick={() => setPicked(r.kind === "wire" ? r.key : r.id)} onReveal={() => r.kind === "step" && p.onReveal(r.id)} onSend={() => r.kind === "wire" && r.send && void send(r.send)} />
+            <SheetLine
+              key={r.kind === "wire" ? `w:${r.key}` : `s:${r.id}`}
+              r={r}
+              on={(r.kind === "wire" ? r.key : r.id) === selected}
+              sending={r.kind === "wire" && sending === r.key}
+              menuOpen={r.kind === "step" && menu?.step === r.id}
+              onPick={() => setPicked(r.kind === "wire" ? r.key : r.id)}
+              onReveal={() => r.kind === "step" && p.onReveal(r.id)}
+              onSend={() => r.kind === "wire" && r.send && void send(r.send)}
+              onMenu={(anchor) => r.kind === "step" && setMenu(menu?.step === r.id ? null : { step: r.id, anchor })}
+            />
           ))}
+          {menu && menuStep && (
+            <StepMenu
+              pipeline={id}
+              step={menuStep}
+              anchor={menu.anchor}
+              onClose={() => setMenu(null)}
+              onDone={(x) => {
+                setMenu(null);
+                setRunSaid(x);
+              }}
+              onReveal={() => p.onReveal(menuStep.id)}
+            />
+          )}
           {!rows.length && <div className="pv-note">Its steps aren't on the landscape.</div>}
         </div>
         <aside className="pv-aside">
@@ -202,6 +316,7 @@ export function PipelineView(p: PipelineViewProps) {
             </div>
           ) : (
             <>
+              {(setup || runOn(s.run)) && <RunPanel key={setup ? "setup" : "on"} run={s.run} setup={setup} busy={busy} onStart={startRun} onSetup={() => setSetup(true)} onCancel={() => setSetup(false)} />}
               <div className="pv-shown" data-shown={selected ?? ""}>
                 {shown ? (
                   <>
@@ -254,7 +369,7 @@ export function PipelineView(p: PipelineViewProps) {
                 {view.activity.map((a, i) => (
                   <div key={`${a.at}:${i}`} className="pv-act" role="listitem">
                     <span className="pv-act-at">{clock(a.at, now)}</span>
-                    <span className="pv-act-t">{activityLine(a)}</span>
+                    <span className="pv-act-t">{activityLine(a, titleOf)}</span>
                   </div>
                 ))}
                 {!view.activity.length && <div className="pv-note">Nothing yet: its handoffs, starts and exits show here as they happen.</div>}
@@ -267,8 +382,26 @@ export function PipelineView(p: PipelineViewProps) {
   );
 }
 
-/** One run sheet row: a step (status dot, title, ticket, agent and model, state, Open) or a wire (glyph, where it goes, state, Preview and Send). */
-function SheetLine({ r, on, sending, onPick, onReveal, onSend }: { r: SheetRow; on: boolean; sending: boolean; onPick: () => void; onReveal: () => void; onSend: () => void }) {
+/** One run sheet row: a step (status dot, title, ticket, agent and model, state, Open, its ⋯ menu) or a wire (glyph, where it goes, state, Preview and Send). */
+function SheetLine({
+  r,
+  on,
+  sending,
+  menuOpen,
+  onPick,
+  onReveal,
+  onSend,
+  onMenu,
+}: {
+  r: SheetRow;
+  on: boolean;
+  sending: boolean;
+  menuOpen: boolean;
+  onPick: () => void;
+  onReveal: () => void;
+  onSend: () => void;
+  onMenu: (anchor: HTMLElement) => void;
+}) {
   if (r.kind === "step")
     return (
       <div className={`pv-step ${on ? "on" : ""}`} role="listitem" data-step={r.id} data-tone={r.tone} onClick={onPick}>
@@ -289,6 +422,20 @@ function SheetLine({ r, on, sending, onPick, onReveal, onSend }: { r: SheetRow; 
           }}
         >
           Open
+        </button>
+        <button
+          type="button"
+          className={`pv-more ${menuOpen ? "on" : ""}`}
+          aria-label={`${r.title}: Retry, Re-run, Skip, Replace, Run again`}
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
+          data-act="step-menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            onMenu(e.currentTarget);
+          }}
+        >
+          ⋯
         </button>
       </div>
     );

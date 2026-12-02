@@ -271,7 +271,10 @@ export function activityLine(a: Activity, titleOf: (step: string) => string | un
       return `${a.fromTitle}'s handoff to ${a.toTitle} was queued${by}.${why}`;
     }
     case "run": {
-      const step = a.step ? (titleOf(a.step) ?? "a step") : null;
+      const named = a.step ? titleOf(a.step) : undefined;
+      // its step as a sentence's middle, and as its start
+      const step = a.step ? (named ?? "a step") : null;
+      const Step = a.step ? (named ?? "A step") : null;
       switch (a.did) {
         case "started":
           return `You turned on Run unattended${a.budget ? ` (budget ${plural(a.budget, "send")})` : ""}.`;
@@ -284,11 +287,11 @@ export function activityLine(a: Activity, titleOf: (step: string) => string | un
         case "stalled":
           return `The unattended run stopped${step ? ` at ${step}` : ""}: ${sentence(a.why ?? "it needs you")}`;
         case "carried":
-          return `${step ? `${step} was answered, so the` : "The"} unattended run went on by itself.`;
+          return `${Step ? `${Step} was answered, so the` : "The"} unattended run went on by itself.`;
         case "restarted":
           return sentence(a.why ?? "Mockingbird quit while it ran, so it's paused");
         case "notResumed":
-          return `${step ? `After ${step}'s recovery the` : "The"} unattended run stayed stopped: ${sentence(a.why ?? "it needs you")}`;
+          return `${Step ? `${Step} was recovered, but the` : "The"} unattended run stayed stopped. ${sentence(a.why ?? "It needs you")}`;
       }
       return "The unattended run changed.";
     }
@@ -417,12 +420,13 @@ export const sendsLine = (run: Pick<PipelineRun, "used" | "budget">): string => 
 /**
  * The pill beside its name while Run unattended is on. Stopped for you is amber (red when a step failed); paused by
  * you is quiet, as nothing waits on you that you didn't ask for, but paused as Mockingbird started is for you to look at.
+ * `short` is the list row's.
  */
-export function runPill(run: PipelineRun | null | undefined): { text: string; tone: Tone } | null {
+export function runPill(run: PipelineRun | null | undefined): { text: string; short: string; tone: Tone } | null {
   if (!runOn(run)) return null;
-  if (run.state === "running") return { text: "Running unattended", tone: "working" };
-  if (run.state === "stalled") return { text: "Stalled", tone: run.stalled?.rule === "fails" ? "failed" : "you" };
-  return { text: "Paused", tone: run.stalled ? "you" : "quiet" };
+  if (run.state === "running") return { text: "Running unattended", short: "Running", tone: "working" };
+  if (run.state === "stalled") return { text: "Stalled", short: "Stalled", tone: run.stalled?.rule === "fails" ? "failed" : "you" };
+  return { text: "Paused", short: "Paused", tone: run.stalled ? "you" : "quiet" };
 }
 
 /** What a stalled run asks of you, by the rule that stopped it. */
