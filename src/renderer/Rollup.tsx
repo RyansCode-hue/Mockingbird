@@ -25,7 +25,7 @@ export function RollupDialog({ onClose }: { onClose: () => void }) {
     <Modal className="modal rollup-dlg" onClose={onClose}>
       <h3>Weekly rollup</h3>
       <div className="sub-h">
-        Time per ticket and outcomes, from Mockingbird's conversation index, sessions and ticket pipeline — nothing is sent to any session or model.
+        Time per ticket and outcomes, from Mockingbird's conversation index, sessions and stages — nothing is sent to any session or model.
       </div>
       <span className="seg" style={{ display: "inline-flex" }}>
         <button className={weeksAgo === 0 ? "on" : ""} onClick={() => setWeeksAgo(0)}>This week</button>
