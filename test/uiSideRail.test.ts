@@ -62,7 +62,7 @@ async function audit(motion: "full" | "reduce"): Promise<Audit> {
 
 const SHOWN_W = 264;
 const RAIL_W = 56;
-const ICONS = ["sessions", "explorer", "scm", "search", "run", "room", "artifacts", "assistant"];
+const ICONS = ["sessions", "pipelines", "explorer", "scm", "search", "run", "room", "artifacts", "assistant"];
 
 /** The corner capsule, in every state: where it was, its brand and version showing, its button reachable. */
 function expectCapsule(s: State, shown: boolean) {
