@@ -4510,20 +4510,20 @@ button.ls-empty-link { pointer-events: auto; }
 /* the migration tour (design G): the ring is a hole in the dim, so what it shows is live; it sits under dialogs and the palette */
 .ls-tour-back { position: fixed; inset: 0; z-index: 45; -webkit-app-region: no-drag; }
 .ls-tour-ring {
-  position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid color-mix(in srgb, var(--amber) 60%, transparent); border-radius: 26px;
+  position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid color-mix(in srgb, var(--text-1) 55%, transparent); border-radius: 26px;
   box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--bg-app) 68%, transparent);
 }
 .ls-tour-ring[hidden] { display: none; }
 .ls-tour-ring.chrome { border-radius: 9px; }
 .ls-tour-card {
   position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; width: 360px; max-width: calc(100vw - 16px); max-height: calc(100vh - 56px); overflow-y: auto;
-  padding: 16px 18px; border-radius: 12px; outline: none; background: var(--bg-pane-header); border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .3);
+  padding: 16px 18px; border-radius: 12px; outline: none; background: var(--bg-pane-header); border: 1px solid var(--line-strong2); box-shadow: 0 12px 32px rgba(0, 0, 0, .3);
 }
 .ls-tour-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ls-tour-count { font: 400 11px var(--ui); color: var(--amber-text); }
+.ls-tour-count { font: 400 11px var(--ui); color: var(--text-3); }
 .ls-tour-pips { display: flex; gap: 4px; }
 .ls-tour-pips span { width: 6px; height: 4px; border-radius: 2px; background: var(--line-btn-hover); }
-.ls-tour-pips span.on { width: 14px; background: var(--amber); }
+.ls-tour-pips span.on { width: 14px; background: var(--text-1); }
 .ls-tour-title { font: 500 16px var(--ui); color: var(--text-1); }
 .ls-tour-body { margin-top: 10px; font: 400 13px/19px var(--ui); color: var(--text-2); }
 .ls-tour-next { margin-top: 10px; font: 400 12px/18px var(--ui); color: var(--text-4); }
@@ -4597,7 +4597,9 @@ button.ls-empty-link { pointer-events: auto; }
 .modal.tp .mb-select.tp-row { flex: 1; min-width: 0; }
 .tp-chip { position: absolute; transform: translateX(-50%); font: 400 10.5px var(--ui); white-space: nowrap; border-radius: 9px; padding: 1px 7px; }
 .tp-chip.plain { color: var(--text-2); background: var(--bg-pane-header); border: 1px solid var(--line-strong2); }
-.tp-chip.amber { color: var(--on-amber); background: var(--amber); font-weight: 500; }
+/* an automatic gate's chip (tone "amber" in TemplatePicker.tsx, kept as a class name): the lit neutral, never amber,
+   which means only that a session is blocked on you */
+.tp-chip.amber { color: var(--chip-on-fg); background: var(--chip-on-bg); font-weight: 500; }
 .tp-step { display: flex; flex-direction: column; gap: 4px; }
 .tp-step-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tp-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--idle); flex-shrink: 0; }
@@ -4622,10 +4624,11 @@ button.ls-empty-link { pointer-events: auto; }
 .tp-line { display: flex; align-items: baseline; gap: 6px; font: 400 11.5px/16px var(--ui); }
 .tp-line .grow { flex: 1; min-width: 0; }
 .tp-line.dim { color: var(--idle); }
-.tp-line.amber { color: var(--amber); }
+/* .amber lines and notes (an automatic gate, a warning) read as emphasis: the strongest text, not amber */
+.tp-line.amber { color: var(--text-1); font-weight: 500; }
 .tp-line.red { color: var(--red); }
 .tp-line button.link { flex-shrink: 0; font: 400 11.5px var(--ui); text-decoration: underline; }
-.tp-line.amber button.link { color: var(--amber); }
+.tp-line.amber button.link { color: var(--text-1); }
 .tp-line.red button.link { color: var(--red); }
 .tp-note { padding: 6px 16px; font: 400 11.5px/16px var(--ui); flex-shrink: 0; }
 .tp-note.dim { color: var(--text-3); }
@@ -4642,7 +4645,7 @@ button.ls-empty-link { pointer-events: auto; }
 .modal .tp-check { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin: 0; font: 400 11.5px var(--ui); color: var(--text-2); text-transform: none; letter-spacing: normal; }
 .tp-plan .tp-sec { grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; }
 .tp-summary { font: 400 12px/17px var(--ui); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 102px; overflow-y: auto; }
-.tp-note.amber { color: var(--amber); }
+.tp-note.amber { color: var(--text-1); font-weight: 500; }
 .tp-plan .tp-note + .tp-note { padding-top: 0; }
 .tp-plan .tp-steps.solo { gap: 12px; }
 .tp-plan .tp-step + .tp-step, .tp-plan .tp-k.pad { padding-top: 10px; border-top: 1px solid var(--line-med); }
@@ -4974,12 +4977,12 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .pf-open { height: 22px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill-2); font: 500 12px var(--ui); color: var(--text-1); }
 
 /* ==== glass P3: overlays and dialogs ====
-   Menus, popovers, Needs you, ⌘K, toasts and the dialogs' frames float over everything, so they're glass (--overlay, from
-   the tokens) blurred as the chrome is, each with one radius for its kind: 12 a menu, 14 a popover or a notice, 16 the
-   tray, ⌘K and a toast that can wrap, 18 a dialog, a capsule a one-line toast. What's read or typed into in them stays solid (--field): fields, prompts, templates, logs and the
+   Menus, popovers, Needs you, ⌘K, toasts, the dialogs' frames and the landscape's selection bar float over everything, so
+   they're glass (--overlay, from the tokens) blurred as the chrome is, each with one radius for its kind: 12 a menu, 14 a
+   popover, a notice or the selection bar, 16 the tray, ⌘K and a toast that can wrap, 18 a dialog, a capsule a one-line toast. What's read or typed into in them stays solid (--field): fields, prompts, templates, logs and the
    lists picked from. This section restyles the overlays defined above; their classes, layout and behaviour are theirs.
    Reduce transparency makes each opaque (--glass-solid). */
-:is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card) {
+:is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .ls-selbar) {
   background: var(--overlay); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-line); box-shadow: var(--overlay-shadow);
 }
@@ -4990,7 +4993,7 @@ button.pv-name:hover { background: var(--fill-subtle); }
 }
 .modal-back, .scrim { background: var(--scrim); }
 @media (prefers-reduced-transparency: reduce) {
-  :is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .modal, .bdetail),
+  :is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .ls-selbar, .modal, .bdetail),
   .mb-menu:is(.wp-pick, .wr-pop, .ls-keys), .scroll-toast.jump:hover {
     background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
@@ -5130,7 +5133,12 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .bdetail { border-radius: 18px; }
 .bdetail .hd { padding: 14px 18px; }
 /* the tour's card */
-.ls-tour-card { border-radius: 16px; border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.ls-tour-card { border-radius: 16px; }
+/* the selection bar: its padding gives the glass's 1px edge back, so it's as wide as before and folds the same buttons
+   behind »; its buttons are rounded as in the dialogs */
+.ls-selbar { padding: 6px 7px 6px 11px; border-radius: 14px; }
+.ls-sb-btn, .ls-selbar .ls-ah-btn { border-color: var(--line-med); border-radius: 8px; }
+.ls-sb-dots { border-radius: 8px; }
 
 /* the strip's right end: the step's ticket's stage, after its round */
 .ls-strip-trail { display: flex; align-items: center; }

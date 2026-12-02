@@ -3,6 +3,39 @@ import { describe, expect, it } from "vitest";
 import { SEAT_PALETTE_SIZE } from "../src/shared/types";
 
 const css = readFileSync(new URL("../src/renderer/styles.css", import.meta.url), "utf8");
+const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** A selector list's selectors, split at its top-level commas, a whole-selector :is(a, b) read as a and b. */
+function selectors(list: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] === "(") depth++;
+    else if (list[i] === ")") depth--;
+    else if (list[i] === "," && depth === 0) {
+      parts.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(list.slice(start));
+  return parts.map((s) => s.trim()).filter(Boolean).flatMap((s) => (wholeIs(s) ? selectors(s.slice(4, -1)) : [s]));
+}
+
+/** Whether the selector is one :is(…) and nothing else (not `:is(a, b) .c` or `:is(a) :not(b)`). */
+function wholeIs(s: string): boolean {
+  if (!s.startsWith(":is(")) return false;
+  let depth = 0;
+  for (let i = 3; i < s.length; i++) {
+    if (s[i] === "(") depth++;
+    else if (s[i] === ")" && --depth === 0) return i === s.length - 1;
+  }
+  return false;
+}
+
+/** The declarations of every rule that names `selector` exactly, in the stylesheet's order. */
+const declsOf = (selector: string): string[] =>
+  [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => selectors(m[1]).includes(selector)).map((m) => m[2]);
 
 describe("the stylesheet", () => {
   it("colours exactly as many Collaborate seats as rooms hand out", () => {
@@ -51,33 +84,14 @@ describe("the stylesheet", () => {
   });
 
   it("puts glass only on the chrome floating over the canvas, never behind a terminal, and makes it opaque under Reduce transparency", () => {
-    // a selector list's selectors, split at its top-level commas, a whole-selector :is(a, b) read as a and b
-    const selectors = (list: string): string[] => {
-      const parts: string[] = [];
-      let depth = 0;
-      let start = 0;
-      for (let i = 0; i < list.length; i++) {
-        if (list[i] === "(") depth++;
-        else if (list[i] === ")") depth--;
-        else if (list[i] === "," && depth === 0) {
-          parts.push(list.slice(start, i));
-          start = i + 1;
-        }
-      }
-      parts.push(list.slice(start));
-      return parts.map((s) => s.trim()).filter(Boolean).flatMap((s) => {
-        const is = s.match(/^:is\((.*)\)$/);
-        return is ? selectors(is[1]) : [s];
-      });
-    };
     // every rule that blurs what's behind it, by its selectors (a rule that turns the blur off doesn't count)
-    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const blurring = [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)]
       .filter((m) => /(?:^|[;\s])backdrop-filter:\s*(?!none\b)[^\s;]/.test(m[2]))
       .flatMap((m) => selectors(m[1]));
     const chrome = [".topbar > .tabs", ".topbar > .tb-right", ".side-chrome", ".sidebar", ".statusbar", ".ls-hud", ".ls-minimap", ".ls-sw-tree", ".ls-sw-bar"];
-    // menus, popovers, tooltips, ⌘K, toasts and notices, and the dialogs' frames: they float over everything
-    const overlays = [".mb-menu", ".who-pop", ".usage-pop", ".wn-pop", ".t2s-pop", ".ctx-pop", ".mb-tip", ".drag-label", ".palette", ".ls-note", ".ls-hint", ".ls-banner", ".house-toast", ".copy-toast", ".scroll-toast", ".ls-tour-card", ".modal", ".bdetail"];
+    // menus, popovers, tooltips, ⌘K, toasts and notices, the dialogs' frames and the landscape's selection bar: they float
+    // over everything
+    const overlays = [".mb-menu", ".who-pop", ".usage-pop", ".wn-pop", ".t2s-pop", ".ctx-pop", ".mb-tip", ".drag-label", ".palette", ".ls-note", ".ls-hint", ".ls-banner", ".house-toast", ".copy-toast", ".scroll-toast", ".ls-tour-card", ".ls-selbar", ".modal", ".bdetail"];
     expect([...new Set(blurring)].sort()).toEqual([...chrome, ...overlays].sort());
     for (const s of blurring) expect(s, s).not.toMatch(/pane|xterm|term|ls-node|ls-card|ls-window|ls-focus/);
     // Reduce transparency: the same chrome and overlays, on an opaque surface, with no blur
@@ -90,4 +104,13 @@ describe("the stylesheet", () => {
     expect(blur).toBeGreaterThan(0);
     expect(blur).toBeLessThanOrEqual(30);
   });
+
+  it("keeps amber for what's blocked on you: the template picker's automatic gate, its warnings and the tour are neutral", () => {
+    for (const s of [".tp-chip.amber", ".tp-line.amber", ".tp-line.amber button.link", ".tp-note.amber", ".ls-tour-card", ".ls-tour-ring", ".ls-tour-count", ".ls-tour-pips span.on"]) {
+      const decls = declsOf(s).join(";");
+      expect(decls, s).not.toBe("");
+      expect(decls, s).not.toMatch(/--amber/);
+    }
+  });
+
 });
