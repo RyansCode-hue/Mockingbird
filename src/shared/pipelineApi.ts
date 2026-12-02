@@ -1,6 +1,10 @@
-import type { Activity, Handoff, PipelineOrigin, PipelineRun } from "./pipelineRuns";
-import type { AgentKind } from "./types";
-import type { Gate, WireDelivery, WirePending, WireRounds, WireType, WireWhen } from "./wires";
+import type { Activity, Handoff, PipelineOrigin, PipelineRun, RunOptions } from "./pipelineRuns";
+import type { AppliedSummary, DraftApplyReply, DraftCheck, DraftOp, UndoApplyReply } from "./pipelineDraft";
+import type { LayOutReply } from "./pipelineTemplates";
+import type { AgentKind, SessionInfo } from "./types";
+import type { FinishOutcome, Gate, SendReply, WireDelivery, WirePending, WireRounds, WireType, WireWhen } from "./wires";
+
+export type { AppliedSummary, DraftApplyReply, DraftCheck, DraftOp, FinishOutcome, LayOutReply, RunOptions, SendReply, UndoApplyReply };
 
 /**
  * The `pipelines:*` calls' names and what they answer (main/pipelineIpc.ts, preload.ts, the window). Names and types
@@ -17,7 +21,68 @@ export const PIPELINES_IPC = {
   rename: "pipelines:rename",
   /** main → window: the pipelines (their wires, sessions or history) may have changed; list and get say how */
   changed: "pipelines:changed",
+  /** (id, SendReadyItem[]) → SendReadyReply: Send all ready, exactly the messages the window showed, a reply for each */
+  sendReady: "pipelines:sendReady",
+  /** (id, RunOptions) → RunReply: Run unattended turned on (a run going already starts again with these) */
+  run: "pipelines:run",
+  /** (id) → RunReply: nothing sends by itself until Resume; a person's own Send still works */
+  pause: "pipelines:pause",
+  /** (id) → RunReply: a paused or stalled run goes on, sending what's ready within its budget */
+  resume: "pipelines:resume",
+  /** (id) → RunReply: Run unattended turned off */
+  stop: "pipelines:stop",
+  /** (id, step, "retry" | "rerun") → StepRecovered: a fresh conversation in its folder, told its start prompt and handoff again; its run carried on */
+  retry: "pipelines:retry",
+  /** (id, step, summary) → StepSkipped: the step finished as a person's Finish step does, its handoffs readied; its run carried on */
+  skip: "pipelines:skip",
+  /** (id, step, StepReplacement) → StepRecovered: another model in place, or another agent as a fresh session taking its wires; its run carried on */
+  replace: "pipelines:replace",
+  /** (id, ticket) → LayOutReply: the pipeline as a template, laid out again on another ticket */
+  runAgain: "pipelines:runAgain",
+  /** (ops) → DraftCheck: an edit draft's lines and health, and the fingerprint its Apply takes */
+  check: "pipelines:check",
+  /** (id, ops, seen) → DraftApplyReply */
+  apply: "pipelines:apply",
+  /** (id, token) → UndoApplyReply */
+  undoApply: "pipelines:undoApply",
+  /** (id) → AppliedSummary[]: its applied edits, newest first */
+  history: "pipelines:history",
 } as const;
+
+/** One message Send all ready sends: the wire and the pending the window showed on it. */
+export interface SendReadyItem {
+  wire: string;
+  pending: string;
+}
+/** `pipelines:sendReady`: each message's own answer, in the order asked. One refused leaves the rest to go. */
+export interface SendReadyReply {
+  sent: { wire: string; pending: string; reply: SendReply }[];
+}
+/** `pipelines:run`, `:pause`, `:resume`, `:stop`: the pipeline as it is now, and why its run lasts only until Mockingbird quits, when it couldn't be saved. */
+export interface RunReply {
+  summary: PipelineSummary;
+  unsaved: string | null;
+}
+/** Replace step with…: another agent, model or effort (left out: as it is; null: the agent's default). */
+export interface StepReplacement {
+  agent?: AgentKind;
+  model?: string | null;
+  effort?: string | null;
+}
+/**
+ * What a recovery (Retry, Re-run, Skip, Replace) did to its pipeline's unattended run: carried it on within its budget,
+ * or why not (kept in its Activity too). Null when no run had stopped: none, one turned off, or one still going.
+ */
+export type RunCarriedOn = { resumed: true } | { resumed: false; why: string };
+/** `pipelines:retry` and `:replace`: the session that carries the step on now, how, what to say, and what became of its run. */
+export interface StepRecovered {
+  step: SessionInfo;
+  did: "started" | "fresh" | "restarted" | "edited" | "stored";
+  said: string;
+  run: RunCarriedOn | null;
+}
+/** `pipelines:skip`: Finish step's answer, and once the step finished, what became of its run. */
+export type StepSkipped = Extract<FinishOutcome, { refused: string }> | (Exclude<FinishOutcome, { refused: string }> & { run: RunCarriedOn | null });
 
 /** The longest a person's name for a pipeline may be. */
 export const PIPELINE_NAME_MAX = 120;
@@ -79,6 +144,8 @@ export interface PipelineSummary {
   /** Every ticket its steps work on, in step order. */
   tickets: string[];
   steps: number;
+  /** Its steps' session ids, in stage order: what the canvas frames and a member's Open find it by. */
+  stepIds: string[];
   done: number;
   failed: number;
   /** Its steps working now, each since it took its prompt. */

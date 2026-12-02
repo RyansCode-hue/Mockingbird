@@ -127,4 +127,23 @@ describe.skipIf(!local)("a laid-out pipeline edited on the canvas", () => {
     // a click on the closed card selects the area it lies in, saving nothing
     expect(o.click).toEqual({ area: "5115", saves: 0 });
   }, 120_000);
+
+  it("the preview's steps:edit places a not-started step's repo and worktree as main does, refusing a worktree with no repo", async () => {
+    // @ts-expect-error — a plain .mjs build script, no type declarations
+    const { pageResult } = await import("../scripts/ui-preview.mjs");
+    const edits = `[["pp-c2", { repoPath: "/code/infra", worktree: true, permissionMode: "plan" }], ["pp-c2", { repoPath: null }], ["pp-c2", { worktree: true }]]`;
+    const read = `(() => {
+      const w = window;
+      if (!w.mb?.editStep) return null;
+      w.__stepEdits ??= (async () => { const out = []; for (const [id, e] of ${edits}) out.push(await w.mb.editStep(id, e)); return out; })()
+        .then((r) => (w.__stepEditsOut = JSON.stringify(r)), (e) => (w.__stepEditsOut = JSON.stringify({ thrown: String(e) })));
+      return w.__stepEditsOut ?? null;
+    })()`;
+    const json: string | null = await pageResult({ size: "1200x800", query: "motion=off&lsWires&lsPlan=pipeline&lsLaid", outDir: path.join(tempDir("ls-step-edit"), "out"), read, limitMs: 60_000 });
+    if (!json) throw new Error("the preview didn't answer its steps:edit calls");
+    const [moved, none, refused] = JSON.parse(json);
+    expect(moved).toMatchObject({ repoPath: "/code/infra", cwd: "/code/infra", kind: "work", permissionMode: "plan", planned: { worktree: true } });
+    expect(none).toMatchObject({ repoPath: null, cwd: "/Users/you", kind: "assistant", planned: { worktree: false } });
+    expect(refused).toEqual({ error: "A worktree needs a repo" });
+  }, 90_000);
 });

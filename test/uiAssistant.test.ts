@@ -951,7 +951,7 @@ describe.skipIf(!local)("the Assistant's tab on the rail", () => {
       return { rail: rail(), opened, files, back, closed };`,
       { size: "1600x900" }
     );
-    expect(r.rail).toEqual(["sessions", "explorer", "scm", "run", "assistant"]);
+    expect(r.rail).toEqual(["sessions", "pipelines", "explorer", "scm", "run", "assistant"]);
     expect(r.opened).toEqual({ assistant: true, tool: null, keys: "textarea.as-input" });
     expect(r.files).toEqual({ assistant: false, tool: "files" });
     expect(r.back).toEqual({ assistant: true, tool: null, draft: "keep this" });

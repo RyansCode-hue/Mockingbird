@@ -6,9 +6,14 @@ import { tempDir } from "./helpers";
 import { readLaunchModels, type ChosenModel, type LaunchModels, type ModelReport } from "../src/main/agentModels";
 import { LandscapeStore } from "../src/main/landscape";
 import { WireService } from "../src/main/wires";
-import { CHANGED_SINCE, PipelineEdits, modelRefusal } from "../src/main/pipelineEdit";
+import { APPLIED_MAX, CHANGED_SINCE, PipelineEdits, modelRefusal } from "../src/main/pipelineEdit";
+import { registerPipelineIpc } from "../src/main/pipelineIpc";
+import { PipelineRuns, type PipelineWorld } from "../src/main/pipelineRuns";
 import { sameModelLine } from "../src/main/sessions";
-import { specOfStep, withFix, type DraftFix, type DraftOp } from "../src/shared/pipelineDraft";
+import { AREA_HEADER, AREA_PAD, emptyLandscape, presetSize, snapUp } from "../src/shared/landscape";
+import { PIPELINES_IPC, type AppliedSummary, type DraftApplyReply, type DraftCheck } from "../src/shared/pipelineApi";
+import { specOfStep, withFix, type AppliedHistory, type DraftFix, type DraftOp } from "../src/shared/pipelineDraft";
+import { placedStep, stepPlaceOf } from "../src/shared/pipelineEdit";
 import type { ModelCatalog, NewSessionRequest, SessionInfo } from "../src/shared/types";
 import type { WireReply } from "../src/shared/wires";
 
@@ -70,21 +75,43 @@ async function setup(opts: { catalog?: ModelCatalog | null; whileReadingCatalog?
   const landscape = new LandscapeStore({ file, emit: () => {}, log });
   const wires = new WireService({ store: landscape, sessions: m, roomOf: () => null, takenOver: () => null, log });
   const forgot: string[] = [];
-  const edits = new PipelineEdits({
-    sessions: m,
-    wires,
-    forget: (id) => {
-      forgot.push(id);
-      m.kill(id, true);
-      wires.sessionForgotten(id);
-    },
-    catalog: async () => {
-      await opts.whileReadingCatalog?.();
-      return opts.catalog === undefined ? CATALOG : opts.catalog;
-    },
-    log,
-  });
-  return { m, store, wires, edits, logged, forgot, file, landscape };
+  /** PipelineEdits over this harness, its History in memory, or `history` (a PipelineRuns' applied[]) when given. */
+  const editsWith = (history?: AppliedHistory) =>
+    new PipelineEdits({
+      sessions: m,
+      wires,
+      forget: (id) => {
+        forgot.push(id);
+        m.kill(id, true);
+        wires.sessionForgotten(id);
+      },
+      catalog: async () => {
+        await opts.whileReadingCatalog?.();
+        return opts.catalog === undefined ? CATALOG : opts.catalog;
+      },
+      log,
+      ...(history ? { history } : {}),
+    });
+  const edits = editsWith();
+  /** The world PipelineRuns reads: every session laid out in its task group's area, and the wire book as it is. */
+  const world = (): PipelineWorld => {
+    const st = wires.get();
+    if (!st.book) throw new Error(st.refused ?? "the wire book is unreadable");
+    const shown = m.list();
+    const closed = [...m.resumable(), ...m.planned()];
+    const known = [...shown, ...closed];
+    const l = emptyLandscape();
+    const size = presetSize("agent", "M");
+    for (const [i, s] of known.entries()) {
+      const group = s.taskGroup ?? "none";
+      l.areas[group] ??= { x: 0, y: 0, w: 6000, h: 4000, repos: [] };
+      l.workspaces[s.id] = { x: AREA_PAD + (i % 5) * snapUp(size.w + 40), y: AREA_HEADER + Math.floor(i / 5) * snapUp(size.h + 40), ...size };
+    }
+    return { landscape: l, shown, closed, known, book: st.book, context: wires.context(st.book) };
+  };
+  /** A PipelineRuns kept in `runsFile` over this harness's world: a second one on the same file is Mockingbird restarted. */
+  const runsAt = (runsFile: string) => new PipelineRuns({ file: runsFile, world, log, onChanged: () => {} });
+  return { m, store, wires, edits, editsWith, runsAt, logged, forgot, file, landscape };
 }
 const pane = (o: Partial<NewSessionRequest> = {}): NewSessionRequest => ({ repoPath: null, useWorktree: false, agent: "claude", title: "a", ...o });
 const step = (m: Awaited<ReturnType<typeof setup>>["m"], title: string, o: Record<string, unknown> = {}) => m.planStep({ title, agent: "claude", repoPath: null, worktree: false, taskGroup: "5200", ...o });
@@ -528,6 +555,21 @@ describe("inserting a step", () => {
     expect(m.planned().length).toBe(count);
   });
 
+  it("is refused before anything is made while a message waits on the handoff it would take, which stays waiting", async () => {
+    const { m, wires, edits, landscape, forgot } = await setup();
+    const a = await m.create(pane({ title: "A", taskGroup: "5200" }));
+    const b = step(m, "B");
+    const ab = made(wires.add(a.id, b.id, "handoff"));
+    const w = wires.get().book!.links[ab];
+    landscape.editWires((book) => ({ book: { ...book, links: { ...book.links, [ab]: { ...w, pending: { id: "p1", body: "built it", at: Date.now(), flags: [] } } } } }));
+    const planStep = vi.spyOn(m, "planStep");
+    await expect(edits.insertStep({ after: a.id, before: b.id, title: "X" })).rejects.toThrow("A message is waiting on the handoff from “A” to “B” now, and putting a step in between would let it go: send it first");
+    expect(planStep).not.toHaveBeenCalled();
+    expect(forgot).toEqual([]);
+    expect(m.planned().map((s) => s.title)).toEqual(["B"]);
+    expect(wires.get().book!.links[ab]).toMatchObject({ from: a.id, to: b.id, pending: { id: "p1", body: "built it" } });
+  });
+
   it("takes the step back, and the wire into B back to A, when a wire is refused once it's made", async () => {
     const { m, wires, edits, forgot } = await setup();
     const a = await m.create(pane({ title: "A", taskGroup: "5200" }));
@@ -740,6 +782,46 @@ describe("a draft applied at once", () => {
     expect(p.m.planned().find((s) => s.title === "Security review")).toMatchObject({ repoPath: p.repo, planned: { worktree: true } });
   });
 
+  it("leaves the wires it added nothing for the wires' own Undo to restore, rolled back or undone", async () => {
+    const p = await pipeline();
+    const add = p.wires.add.bind(p.wires);
+    const added: string[] = [];
+    vi.spyOn(p.wires, "add").mockImplementation((...a) => {
+      const r = add(...a);
+      if (!("refused" in r)) added.push(r.id!);
+      return r;
+    });
+    // rolled back: the repo that isn't there fails last, after the feedback wire is added
+    const failing: DraftOp[] = [...draft(p), { kind: "editStep", step: p.b.id, edit: { repoPath: "/nowhere/at-all" } }];
+    expect(await p.edits.applyDraft("pipe-1", failing, (await p.edits.check(failing)).seen)).toMatchObject({ failed: { op: 7 } });
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.map((id) => p.wires.restorable(id))).toEqual(added.map(() => false));
+    // undone
+    added.length = 0;
+    const { applied } = await apply(p, draft(p));
+    expect(await p.edits.undoApply("pipe-1", applied.token)).toEqual({ undone: applied.token, left: [] });
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.map((id) => p.wires.restorable(id))).toEqual(added.map(() => false));
+  });
+
+  it("puts a not-started step's base and ticket branch back when it undoes a change of its repo", async () => {
+    const p = await pipeline();
+    const infra = tempDir("infra");
+    const t = step(p.m, "Ticket work", { repoPath: p.repo, worktree: true, base: "release/2", ticketId: "5200", ticketBranch: true });
+    expect(t.planned).toMatchObject({ base: "release/2", ticketBranch: true });
+    const { applied } = await apply(p, [{ kind: "editStep", step: t.id, edit: { repoPath: infra, worktree: false } }]);
+    const moved = p.m.planned().find((s) => s.id === t.id)!;
+    expect(moved).toMatchObject({ repoPath: infra, planned: { worktree: false } });
+    expect(moved.planned!.base).toBeUndefined();
+    expect(moved.planned!.ticketBranch).toBeUndefined();
+    expect(await p.edits.undoApply("pipe-1", applied.token)).toEqual({ undone: applied.token, left: [] });
+    expect(p.m.planned().find((s) => s.id === t.id)).toMatchObject({ repoPath: p.repo, cwd: p.repo, planned: { worktree: true, base: "release/2", ticketBranch: true } });
+    // an edit that left its repo alone keeps no place, and its Undo leaves the branch settings as they are
+    const titled = await apply(p, [{ kind: "editStep", step: t.id, edit: { title: "Ticket work two" } }]);
+    expect(await p.edits.undoApply("pipe-1", titled.applied.token)).toEqual({ undone: titled.applied.token, left: [] });
+    expect(p.m.planned().find((s) => s.id === t.id)).toMatchObject({ title: "Ticket work", planned: { base: "release/2", ticketBranch: true } });
+  });
+
   it("runs one Apply or Undo at a time", async () => {
     const p = await pipeline();
     const ops = draft(p);
@@ -747,6 +829,84 @@ describe("a draft applied at once", () => {
     const first = p.edits.applyDraft("pipe-1", ops, seen);
     expect(await p.edits.applyDraft("pipe-1", ops, seen)).toEqual({ refused: "Another Apply or Undo is under way: try again once it's done." });
     expect(await first).toMatchObject({ applied: { undoRefused: null } });
+  });
+});
+
+describe("a draft's History kept in pipeline-runs.json", () => {
+  it("checks, applies, lists and undoes through the pipelines IPC calls, History read back after a restart", async () => {
+    const s = await setup();
+    const a = await s.m.create(pane({ title: "Builder", taskGroup: "5200" }));
+    const b = step(s.m, "Verifier");
+    made(s.wires.add(a.id, b.id, "handoff"));
+    const runsFile = path.join(tempDir("runs"), "pipeline-runs.json");
+    const runs = s.runsAt(runsFile);
+    const handlers = new Map<string, (...a: unknown[]) => unknown>();
+    registerPipelineIpc({ handle: (c, fn) => void handlers.set(c, fn), toWindow: () => {}, runs, runner: {} as never, edits: s.editsWith(runs.appliedHistory(APPLIED_MAX)) });
+    const call = <T,>(channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!(...args) as T);
+    const [pipe] = runs.list().pipelines;
+    expect(pipe).toBeDefined();
+
+    const ops: DraftOp[] = [{ kind: "insertStep", key: "new:sec", after: a.id, before: b.id, title: "Security review" }];
+    const checked = await call<DraftCheck>(PIPELINES_IPC.check, ops);
+    const r = await call<DraftApplyReply>(PIPELINES_IPC.apply, pipe.id, ops, checked.seen);
+    if (!("applied" in r)) throw new Error(r.refused);
+    expect(r.note).toBeNull();
+    expect(await call<AppliedSummary[]>(PIPELINES_IPC.history, pipe.id)).toEqual([r.applied]);
+    const kept = JSON.parse(fs.readFileSync(runsFile, "utf8"));
+    expect(kept.pipelines[pipe.id].applied.map((e: { token: string }) => e.token)).toEqual([r.applied.token]);
+
+    // restarted: History is read back from the file, and its Undo puts the Apply back
+    const again = s.editsWith(s.runsAt(runsFile).appliedHistory(APPLIED_MAX));
+    expect(again.historyOf(pipe.id)).toEqual([r.applied]);
+    expect(await again.undoApply(pipe.id, r.applied.token)).toEqual({ undone: r.applied.token, left: [] });
+    expect(s.m.planned().map((x) => x.title)).toEqual(["Verifier"]);
+    expect(again.historyOf(pipe.id)).toEqual([]);
+    expect(s.editsWith(s.runsAt(runsFile).appliedHistory(APPLIED_MAX)).historyOf(pipe.id)).toEqual([]);
+    expect(s.logged).toEqual([]);
+  });
+
+  it("keeps the newest APPLIED_MAX of a pipeline's Applies", async () => {
+    const s = await setup();
+    const a = await s.m.create(pane({ title: "Builder", taskGroup: "5200" }));
+    const b = step(s.m, "Verifier");
+    made(s.wires.add(a.id, b.id, "handoff"));
+    const runsFile = path.join(tempDir("runs"), "pipeline-runs.json");
+    const runs = s.runsAt(runsFile);
+    const edits = s.editsWith(runs.appliedHistory(3));
+    const [pipe] = runs.list().pipelines;
+    const tokens: string[] = [];
+    for (const title of ["one", "two", "three", "four"]) {
+      const ops: DraftOp[] = [{ kind: "editStep", step: b.id, edit: { title } }];
+      const r = await edits.applyDraft(pipe.id, ops, (await edits.check(ops)).seen);
+      if (!("applied" in r)) throw new Error(r.refused);
+      tokens.push(r.applied.token);
+    }
+    expect(edits.historyOf(pipe.id).map((e) => e.token)).toEqual(tokens.slice(1).reverse());
+  });
+});
+
+describe("a not-started step's place (stepPlaceOf, placedStep), as main and the UI preview both make it", () => {
+  const rec = (o: Partial<SessionInfo> = {}): SessionInfo =>
+    ({ id: "s1", title: "Docs", ticketTitle: null, repoPath: "/code/backoffice", cwd: "/code/backoffice", kind: "work", planned: { worktree: true, base: "release/2", ticketBranch: true }, ...o }) as SessionInfo;
+
+  it("moves its repo and worktree, its folder and kind with them; its base goes with its old repo and its ticket branch with its worktree", () => {
+    expect(stepPlaceOf(rec(), { title: "x" } as never)).toBeNull();
+    const infra = stepPlaceOf(rec(), { repoPath: " ~/infra " }, (p) => p.replace("~", "/home"));
+    expect(infra).toEqual({ repoPath: "/home/infra", worktree: true });
+    expect(placedStep(rec(), infra!, "/home")).toMatchObject({ repoPath: "/home/infra", cwd: "/home/infra", kind: "work", planned: { worktree: true, ticketBranch: true } });
+    expect(placedStep(rec(), infra!, "/home").planned!.base).toBeUndefined();
+    // the same repo with no worktree keeps its base, and lets its ticket branch go
+    const here = placedStep(rec(), stepPlaceOf(rec(), { worktree: false })!, "/home");
+    expect(here.planned).toEqual({ worktree: false, base: "release/2" });
+    // none: its home folder, no worktree
+    const none = placedStep(rec(), stepPlaceOf(rec(), { repoPath: null })!, "/home");
+    expect(none).toMatchObject({ repoPath: null, cwd: "/home", kind: "assistant", planned: { worktree: false } });
+    expect(rec().planned).toEqual({ worktree: true, base: "release/2", ticketBranch: true });
+  });
+
+  it("refuses a worktree with no repo, and a step working in another session's folder", () => {
+    expect(() => stepPlaceOf(rec({ repoPath: null, planned: { worktree: false } }), { worktree: true })).toThrow("A worktree needs a repo");
+    expect(() => stepPlaceOf(rec({ planned: { worktree: false, sharesWith: "s0" } }), { repoPath: "/code/infra" })).toThrow("“Docs” works in another session's folder, so its repo is that one's: it can't be given one of its own");
   });
 });
 

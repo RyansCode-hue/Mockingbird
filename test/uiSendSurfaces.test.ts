@@ -3,9 +3,10 @@ import * as path from "path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./helpers";
 
-// ?pipeSend=ready's waiting handoff (sendAudit.ts, which runs in the page): its wire, its pending and what it says
-const SEND_WIRE = "lw2";
-const SEND_PENDING = "ln-p1";
+// ?pipeSend=ready's waiting handoff (sendAudit.ts and planAudit.ts' laidLanes, which run in the page): its wire, its
+// pending and what it says
+const SEND_WIRE = "lw3";
+const SEND_PENDING = "pvp3";
 const PATHLIGHT_DONE =
   "#5160 is done: Pathlight talks to the VM's Postgres through the host socket (compose + env updated, deploy notes in docs/vm.md). Your turn: move CST to the Pathlight VMs. Diff attached (+184 −61).";
 

@@ -66,12 +66,13 @@ export interface SendPendingDeps {
 const sending = new Set<string>();
 
 /**
- * Send pending `pending` at wire `wire`'s gate as it is, only while it's still what waits there (namedSendRefusal):
+ * Send pending `pending` at wire `wire`'s gate as it is (or as `edit`, the body a person edited where it was shown),
+ * only while it's still what waits there (namedSendRefusal):
  * anything else there now means the Send was drawn about what has gone, so nothing is sent. A Send of a message
  * already being sent is `busy`. Every outcome but `sent` and `busy` is logged here with the wire and pending it was
  * about; the caller says it (sayOutcome).
  */
-export async function sendPending(wire: string, pending: string, d: SendPendingDeps): Promise<SendOutcome> {
+export async function sendPending(wire: string, pending: string, d: SendPendingDeps, edit?: string): Promise<SendOutcome> {
   const key = `${wire}\n${pending}`;
   if (sending.has(key)) return { state: "busy" };
   const w = d.live(wire);
@@ -83,7 +84,7 @@ export async function sendPending(wire: string, pending: string, d: SendPendingD
   }
   sending.add(key);
   try {
-    const body = w.pending.body;
+    const body = edit ?? w.pending.body;
     const o = await sendAlong({ send: (start) => d.send(wire, pending, body, start ? { start } : undefined), costOk: () => d.costOk(w.to), toTitle: d.title(w.to) });
     if (o.state === "failed") console.error(`[mockingbird] Send on wire ${wire} (${pending}): ${o.why}`);
     else if (o.state !== "sent") console.warn(`[mockingbird] Send on wire ${wire} (${pending}) sent nothing: ${o.why}`);

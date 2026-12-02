@@ -12,7 +12,7 @@ import type { StepStarted } from "../src/shared/types";
 import { BUILT_IN_TEMPLATE, kickoffAsTicket, layOutPlan, parseTemplateBody, ticketKickoffPrompt, ticketLine, TICKET_LABEL, withTicket, type LayOutRequest } from "../src/shared/pipelineTemplates";
 import { checkPlan, ME, orchestratorKickoff, PLAN_MAX, planFlags, provenanceOf, readPlanArgs, readShownPlan, startingShape, type Plan, type PlanContext } from "../src/shared/plans";
 import { BY_YOU, type ModelCatalog, type NewSessionRequest, type SessionInfo } from "../src/shared/types";
-import { ROOM_LINE, type Wire } from "../src/shared/wires";
+import { finishPlan, LAID_DELIVERY, ROOM_LINE, type Wire } from "../src/shared/wires";
 import { fence } from "../src/shared/fence";
 import { tempDir } from "./helpers";
 import { planRepoOptions } from "../src/renderer/TemplatePicker";
@@ -41,6 +41,9 @@ const toolPlan = (over: Record<string, unknown> = {}) => ({
 });
 /** The same, as main holds it and the window sends it back. */
 const shown = (over: Partial<Plan> = {}): Plan => ({ ...readPlanArgs(toolPlan()), ...over });
+/** Plan `p` checked as setup()'s Orchestrator's would be, on #4182 in /code/backoffice. */
+const checkedAsLaid = (p: Plan) =>
+  checkPlan(p, { me: { id: "orch", title: "Orchestrator", kind: "agent", agent: "claude", repo: "/code/backoffice", branch: "4182-x", ticket: "4182", refusal: null }, existing: {}, installed: ["claude", "codex"], catalog: CATALOG, repos: ["/code/backoffice"], room: false, ticket: "4182" });
 
 /**
  * An Orchestrator ("orch") on #4182 in its area, the area's other workspaces (each a kind a plan may or mayn't name), a
@@ -149,7 +152,7 @@ function setup(o: { groupRooms?: Record<string, string>; takenOver?: Record<stri
     )
   );
   const countSent = vi.fn((wire: string, why: string) =>
-    store.editWires((book) => ({ book: { ...book, links: { ...book.links, [wire]: { ...book.links[wire], delivery: { id: "laid", state: "sent", at: 1, why } } } } }))
+    store.editWires((book) => ({ book: { ...book, links: { ...book.links, [wire]: { ...book.links[wire], delivery: { id: `${LAID_DELIVERY}${wire}`, state: "sent", at: 1, why } } } } }))
   );
   const d: PlanLayOutDeps = { planStep, forget, start, addTerminal, countSent };
   const links = () => (Object.values(store.wires().book?.links ?? {}) as Wire[]).sort((a, b) => a.createdAt - b.createdAt);
@@ -420,6 +423,65 @@ describe("plans:layOut", () => {
     expect(t.pipeline.get("4182")!.stage).toBe("coding");
     // the Orchestrator is told, and not to finish a step for what went as prompts
     expect(t.told.at(-1)).toMatchObject({ id: "orch", text: expect.stringMatching(/laid out your plan for #4182.*“Coder” started with its prompt; “Verifier” waits for its handoff.*don't call mockingbird finish_step/s) });
+  });
+
+  it("approves a manual handoff from the Orchestrator with the plan: its step starts with it as its prompt, counted sent", async () => {
+    const t = setup();
+    const manual = toolPlan({ wires: [{ from: ME, to: "coder", type: "handoff", when: "manual" }, toolPlan().wires[1], toolPlan().wires[2]] });
+    expect(checkedAsLaid(readPlanArgs(manual)).steps[0]).toMatchObject({ starts: true, says: "Starts as it's laid out, with this prompt: Lay out sends Orchestrator's handoff to it." });
+    await t.propose(manual);
+    const r = await t.plans.layOut((await t.held()).id, readPlanArgs(manual), t.at(), t.d);
+    expect(r.started).toBe("p1");
+    expect(t.start.mock.calls).toEqual([["p1", "orch", "Stream the donor export"]]);
+    expect(t.countSent.mock.calls.map(([, why]) => why)).toEqual(["Approved with the plan: “Coder” starts with its prompt from the plan."]);
+    expect(t.links()[0]).toMatchObject({ from: "orch", to: "p1", when: "manual", delivery: { state: "sent" } });
+  });
+
+  it("marks a two-input step's handoff from the Orchestrator sent with the plan, and the Orchestrator's later finish puts nothing on it until that step runs", async () => {
+    const t = setup();
+    const two = toolPlan({
+      steps: [
+        { key: "coder", name: "Coder", agent: "codex", folder: "orchestrator", prompt: "Implement {ticket}." },
+        { key: "reviewer", name: "Reviewer", agent: "claude", folder: "new", prompt: "Review {ticket} against the plan." },
+      ],
+      wires: [
+        { from: ME, to: "coder", type: "handoff" },
+        { from: ME, to: "reviewer", type: "handoff", when: "manual" },
+        { from: "coder", to: "reviewer", type: "handoff" },
+      ],
+    });
+    const l = checkedAsLaid(readPlanArgs(two));
+    expect(l.steps.map((s) => [s.step.key, s.starts, s.says])).toEqual([
+      ["coder", true, "Starts as it's laid out, with this prompt: Lay out sends Orchestrator's handoff to it."],
+      ["reviewer", false, "Waits, not started: it starts when Coder's handoff is sent. Orchestrator's handoff goes with the plan, as this prompt."],
+    ]);
+    expect(l.wires.map((w) => [w.wire.from, w.wire.to, w.sentByLayOut, w.withPlan])).toEqual([
+      [ME, "coder", true, false],
+      [ME, "reviewer", false, true],
+      ["coder", "reviewer", false, false],
+    ]);
+    await t.propose(two);
+    await t.plans.layOut((await t.held()).id, readPlanArgs(two), t.at(), t.d);
+    expect(t.countSent.mock.calls.map(([, why]) => why)).toEqual([
+      "Approved with the plan: “Coder” starts with its prompt from the plan.",
+      "Approved with the plan: it goes as “Reviewer”'s prompt, which it starts with once its other handoff is sent.",
+    ]);
+    expect(t.planned.map((s) => s.title)).toEqual(["Reviewer"]);
+    expect(t.links().map((w) => [w.from, w.to, w.delivery?.state ?? null])).toEqual([
+      ["orch", "p1", "sent"],
+      ["orch", "p2", "sent"],
+      ["p1", "p2", null],
+    ]);
+    // the Orchestrator finishing: the Coder, running, gets a new handoff; the Reviewer's went with the plan
+    const ctx = () => t.wires.context(t.store.wires().book!);
+    const plan = finishPlan("orch", undefined, ctx());
+    expect(plan.map((s) => [s.to, s.does, s.laid ?? false])).toEqual([
+      ["p1", "readies", false],
+      ["p2", "keeps", true],
+    ]);
+    expect(plan[1].why).toBe("it went with the plan as “Reviewer”'s prompt, and “Reviewer” hasn't started yet");
+    // the waiting step's handoff source and where the user sends it are named to the Orchestrator
+    expect(t.told.at(-1)!.text).toMatch(/“Reviewer” waits for its handoff\. A handoff from another step goes when that step finishes: .*the Send banner above that step's pane, or its line in Needs you, sends it\./);
   });
 
   it("says a step started whose ticket's stage couldn't be moved, and still makes the wire waiting on its start", async () => {

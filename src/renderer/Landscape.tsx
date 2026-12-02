@@ -134,6 +134,8 @@ import { outcomeLine, outcomeWhy, sendAlong, sendPending, sessionOnLayout, windo
 import { SendBanner, sendBannerHeight, type BannerRow } from "./SendBanner";
 import { startTabDrag, type TabDrag } from "./tabDrag";
 import { usePipelines } from "./TicketPipeline";
+import { PipelineFrames } from "./PipelineFrames";
+import type { PipelineSummary } from "../shared/pipelineApi";
 
 /** Where this window's camera was, kept between launches: a view preference, never part of landscape.json. */
 export const CAMERA_PREF = "mb.landscape.camera";
@@ -385,6 +387,8 @@ export function Landscape({
   onSelectSteps,
   stepsActions,
   wireEditRef,
+  frames,
+  stageFor,
 }: {
   layout: ResolvedLayout;
   /** landscape.json as this window has it: what gestures' plans are made against. */
@@ -508,8 +512,15 @@ export function Landscape({
   onSelectSteps?: (ids: string[]) => void;
   /** Several selected steps' actions (their bar and right-click): Re-lay out pipeline, Forget. */
   stepsActions?: (steps: SessionInfo[]) => ModelAction[];
-  /** Filled with the landscape's wire edits for what's drawn outside it (the Pipeline window); emptied once it isn't up. */
+  /** Filled with the landscape's wire edits for what's drawn outside it (the Pipeline view's editing); emptied once it isn't up. */
   wireEditRef?: React.MutableRefObject<WireEdits | null>;
+  /** The pipelines (pipelines:list), each framed on the canvas in every area it's in; Open on a frame opens its view. */
+  frames?: { pipelines: readonly PipelineSummary[]; onOpen: (id: string) => void };
+  /**
+   * The stage chip of session `s`'s ticket, in focus: at the pipeline strip's right end, else in its header; `key` says
+   * what it shows, and it's drawn again only when that changes. Null where `s` is on no ticket.
+   */
+  stageFor?: (s: SessionInfo) => { key: string; node: React.ReactNode } | null;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -1193,7 +1204,10 @@ export function Landscape({
           : `${name} is closed and not on the landscape: reopen it from Closed sessions`
     );
   };
-  const strip = usePipelineStrip({ here: focusTile && !isRemote(focusTile.front) ? focusTile.front : null, layout, rooms, closed, frame: overlay, onGo: goAlong, say });
+  // kept while what it says is the same (its key), so the strip, drawn again only when it changes, isn't redrawn with each render
+  const stageNow = focusTile && stageFor ? stageFor(focusTile.front) : null;
+  const focusStage = useMemo(() => stageNow?.node ?? null, [stageNow?.key]);
+  const strip = usePipelineStrip({ here: focusTile && !isRemote(focusTile.front) ? focusTile.front : null, layout, rooms, closed, frame: overlay, onGo: goAlong, say, trailing: focusStage });
   // a workspace none of whose sessions is open any more ends its focus, and its peek; one whose key changed is focused by
   // its new key
   useEffect(() => {
@@ -1380,10 +1394,12 @@ export function Landscape({
     if (!goTo || !hasSize) return;
     asks.current.onHandled(goTo.n);
     const a = layoutNow.current.areas.find((x) => x.key === goTo.area);
-    if (!a) return console.warn(`[mockingbird] the landscape has no area ${goTo.area} to go to`);
+    if (!a && !goTo.rects?.length) return console.warn(`[mockingbird] the landscape has no area ${goTo.area} to go to`);
     placed.current = true;
     if (focusNow.current) setFocusKey(null);
-    flyTo(areaCamera(a, roomClearOf(goTo.avoid ?? null), topNow.current));
+    // a pipeline's frames are fitted whole, across every area it's in
+    if (goTo.rects?.length) flyTo(fitBelow(goTo.rects, roomClearOf(goTo.avoid ?? null), topNow.current));
+    else if (a) flyTo(areaCamera(a, roomClearOf(goTo.avoid ?? null), topNow.current));
   }, [goTo?.n, hasSize]);
 
   // what's on screen, for teamLiveView
@@ -2474,7 +2490,7 @@ export function Landscape({
             selRefs.current.selectSteps([id]);
             startRef.current({ ...press, kind: "ghost", key: ghostEl.dataset.ghost! });
           }
-        } else if (!node && !win && !card && !t.closest(".ls-hud, .ls-banners, .ls-peek, .ls-ah, .ls-area-title, .ls-area-tools, .ls-area-pill, .ls-switcher, .ls-minimap, .ls-selbar, .ls-note, .ls-empty, .ls-ghost button, .ls-ghost.planned, .ls-insert, .ls-wire-pill")) {
+        } else if (!node && !win && !card && !t.closest(".ls-hud, .ls-banners, .ls-peek, .ls-ah, .ls-area-title, .ls-area-tools, .ls-area-pill, .ls-switcher, .ls-minimap, .ls-selbar, .ls-note, .ls-empty, .ls-ghost button, .ls-ghost.planned, .ls-insert, .pf-label, .ls-wire-pill")) {
           // a wire's arrowhead or start, where a ghost or the bare landscape is, grabs that end to move it (not a shared
           // worktree's, whose ends stay); else a closed workspace's ghost, its buttons aside, is dragged as a workspace
           // is (it isn't selected: a click on it is one on the landscape where it lies), and Shift on it adds to the
@@ -2910,12 +2926,13 @@ export function Landscape({
     return o.why;
   };
   /**
-   * A one-click Send of what wire `id` showed waiting (`pendingId`): the waiting card's, the wire's pill and the focus
-   * banner's (sendPending). What it came to is said; when what waits there now isn't what was shown, its send popover
-   * opens on what is. Settles with why nothing was sent, or null.
+   * A one-click Send of what wire `id` showed waiting (`pendingId`), as it is or as `body` where it was edited: the
+   * waiting card's, the wire's pill, the focus banner's and the pipeline view's (sendPending). What it came to is said;
+   * when what waits there now isn't what was shown, its send popover opens on what is. Settles with why nothing was
+   * sent, or null.
    */
-  const sendShown = async (id: string, pendingId: string): Promise<string | null> => {
-    const o = await sendPending(id, pendingId, windowSendDeps(() => layoutNow.current, resumeOk));
+  const sendShown = async (id: string, pendingId: string, body?: string): Promise<string | null> => {
+    const o = await sendPending(id, pendingId, windowSendDeps(() => layoutNow.current, resumeOk), body);
     const line = outcomeLine(o);
     if (line) say(line);
     if (o.state === "stale" && wiresNow().state?.book?.links[id]) openGate(id);
@@ -2992,6 +3009,7 @@ export function Landscape({
         openGate(id);
         return null;
       },
+      send: sendShown,
       finish: (id) => {
         const s = sessionOn(id);
         const c = s ? finishOf(s) : undefined;
@@ -3317,6 +3335,7 @@ export function Landscape({
       modelChip={pipeline && !t.front.shell && !isRemote(t.front) && wiredIds.has(t.front.id) ? pipeline.chip(t.front, "running") : undefined}
       strip={strip}
       banner={banner}
+      stageChip={mode === "focus" && !strip ? focusStage : undefined}
     />
   );
   /**
@@ -3389,6 +3408,7 @@ export function Landscape({
               </div>
             )
           )}
+          {frames && <PipelineFrames pipelines={frames.pipelines} layout={layout} accent={(k) => accents.get(k) ?? null} inv={1 / cam.current.zoom} onOpen={frames.onOpen} />}
           {band !== "cards" &&
             gapList.map((g) => (
               <button

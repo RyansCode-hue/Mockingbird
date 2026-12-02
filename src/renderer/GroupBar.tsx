@@ -12,13 +12,13 @@ import { AccentDot } from "./AreaColour";
 
 /**
  * A group's bar: each area's header along its top edge on the landscape (design B, with O's room buttons): the
- * group's name, its ticket's stage (or Pipeline), its usage, its team room's chat and board, Follow, and Ask for
+ * group's name, its ticket's stage (or Stages), its usage, its team room's chat and board, Follow, and Ask for
  * status.
  */
 export interface GroupBarProps {
   group: string;
   title: string;
-  /** The group's ticket, when it's a work item's: its stage chip, or Pipeline before it has one. */
+  /** The group's ticket, when it's a work item's: its stage chip, or Stages before it has one. */
   ticket: { id: string; title: string } | null;
   pipeline: TicketPipeline | undefined;
   onPipeline: () => void;
@@ -101,12 +101,12 @@ export function AreaHeader(
       ))}
       {p.ticket &&
         (p.pipeline ? (
-          <button type="button" className="ls-ah-stage" data-tip="Ticket pipeline — where this ticket is, and its next step" onClick={p.onPipeline}>
+          <button type="button" className="ls-ah-stage" data-tip="Stages — where this ticket is, and its next step" onClick={p.onPipeline}>
             {stageChip(p.title, p.ticket.id, p.pipeline)}
           </button>
         ) : (
-          <button type="button" className="ls-ah-btn" data-tip="Ticket pipeline — track this ticket from coding to done" onClick={p.onPipeline}>
-            Pipeline
+          <button type="button" className="ls-ah-btn" data-tip="Stages — track this ticket from coding to done" onClick={p.onPipeline}>
+            Stages
           </button>
         ))}
       {p.summary && <span className="ls-ah-summary">{p.summary}</span>}

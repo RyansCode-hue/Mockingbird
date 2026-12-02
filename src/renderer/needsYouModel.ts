@@ -1,7 +1,7 @@
 import { latestPr, prAskedState, prNeedsYou, ticketOfSession, type SessionInfo, type TicketPipeline } from "../shared/types";
 import { ROOMS_STARTING, carriesWork, gateOf, isSending, wiresInOrder, type GateContext, type Wire } from "../shared/wires";
 import type { PlanView } from "../shared/plans";
-import type { PipelineView } from "../shared/pipelineApi";
+import type { PipelineSummary } from "../shared/pipelineApi";
 import type { JoinRequestSummary, TeamRoomSummary } from "../shared/team/types";
 import { TERMINAL_TYPING, type TypingAsk } from "../shared/team/livePanes";
 import { permissionTool, shortReason } from "../shared/phoneAlerts";
@@ -349,35 +349,29 @@ export function namedSendRefusal(item: Pick<NeedsItem, "wire">, live: Wire | und
 
 // ---- grouped by pipeline ----
 
-/** Which pipeline each step and wire is in, from the pipelines' views (pipelines:get): what Needs you groups by. */
-export interface PipeIndex {
-  session: ReadonlyMap<string, NeedsPipe>;
-  wire: ReadonlyMap<string, NeedsPipe>;
-}
+/** Which pipeline each step is in, by its session id, from pipelines:list: what Needs you groups by. */
+export type PipeIndex = ReadonlyMap<string, NeedsPipe>;
 
-/** The index of `views`' steps and wires, each under its pipeline (a step or wire is in one pipeline at most). */
-export function pipeIndex(views: readonly Pick<PipelineView, "summary" | "steps" | "wires">[]): PipeIndex {
-  const session = new Map<string, NeedsPipe>();
-  const wire = new Map<string, NeedsPipe>();
-  for (const v of views) {
-    const s = v.summary;
+/** The index of `pipelines`' steps, each under its pipeline (a step is in one pipeline at most). */
+export function pipeIndex(pipelines: readonly Pick<PipelineSummary, "id" | "name" | "ticket" | "steps" | "done" | "stepIds">[]): PipeIndex {
+  const index = new Map<string, NeedsPipe>();
+  for (const s of pipelines) {
     const pipe: NeedsPipe = { id: s.id, name: s.name, note: [s.ticket ? `#${s.ticket}` : null, `${s.done} of ${s.steps}`].filter(Boolean).join(" · ") };
-    for (const st of v.steps) session.set(st.id, pipe);
-    for (const w of v.wires) wire.set(w.id, pipe);
+    for (const id of s.stepIds) index.set(id, pipe);
   }
-  return { session, wire };
+  return index;
 }
 
 /** The kinds that are a workspace's own, so in its pipeline: a prompt, a question, a typing ask, a turn ended, an Orchestrator's plan. */
 const STEP_KINDS = new Set<NeedsKind>(["permission", "question", "typing", "finished", "plan"]);
 
 /**
- * Item `i`'s pipeline: a wire's by its wire, a workspace's own by its session. A ticket's, a pull request's and a join
- * request's are about a ticket or a room, not a step, so they're in none.
+ * Item `i`'s pipeline, by the step it's at: a workspace's own item's, or a wire's (wireItem places it at an end, and a
+ * handoff or feedback wire, the only ones with items, joins both its ends into one pipeline). A ticket's, a pull
+ * request's and a join request's are about a ticket or a room, not a step, so they're in none.
  */
 export function pipeOf(i: NeedsItem, idx: PipeIndex): NeedsPipe | null {
-  if (i.wire) return idx.wire.get(i.wire.id) ?? null;
-  return STEP_KINDS.has(i.kind) && i.session ? (idx.session.get(i.session) ?? null) : null;
+  return (i.wire || STEP_KINDS.has(i.kind)) && i.session ? (idx.get(i.session) ?? null) : null;
 }
 
 /**

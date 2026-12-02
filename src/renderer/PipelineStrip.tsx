@@ -82,9 +82,12 @@ export function usePipelineStrip({
   frame,
   onGo,
   say,
+  trailing,
 }: {
   /** The focused workspace's session, while one of this Mac's is in focus. */
   here: SessionInfo | null;
+  /** What ends the strip at its right, after its round: the step's ticket's stage chip. */
+  trailing?: React.ReactNode;
   layout: ResolvedLayout;
   /** The team rooms and the areas they're shared as, for the wires' gates (wiresModel). */
   rooms: readonly WireRoom[] | undefined;
@@ -142,7 +145,7 @@ export function usePipelineStrip({
   }, [here?.id]);
 
   if (!here || !chain) return { height: 0, strip: null };
-  return { height: folded ? STRIP_FOLDED_H : STRIP_H, strip: <StripView chain={chain} folded={folded} onFold={onFold} move={move} guard={guard} /> };
+  return { height: folded ? STRIP_FOLDED_H : STRIP_H, strip: <StripView chain={chain} folded={folded} onFold={onFold} move={move} guard={guard} trailing={trailing} /> };
 }
 
 /**
@@ -160,12 +163,14 @@ const StripView = memo(function StripView({
   onFold,
   move,
   guard,
+  trailing,
 }: {
   chain: Chain;
   folded: boolean;
   onFold: () => void;
   move: StripGo;
   guard: MutableRefObject<number>;
+  trailing?: React.ReactNode;
 }) {
   const ctx = useContextMenu("Pipeline");
   const root = useRef<HTMLDivElement>(null);
@@ -362,6 +367,7 @@ const StripView = memo(function StripView({
           Pipeline
           {round && ` · round ${round.at} of ${round.of}`}
         </span>
+        {trailing && <span className="ls-strip-trail">{trailing}</span>}
       </div>
       {ctx.menu}
     </div>

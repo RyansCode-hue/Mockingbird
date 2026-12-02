@@ -41,7 +41,7 @@ export const DISMISSED_PREF = "mb.needsYou.dismissed";
 /**
  * What needs you (needsYouModel.ts), from the window's sessions and the join requests this install answers, with
  * its dismissals: a Dismiss holds until the item's state changes (a new prompt, another turn ending), kept between
- * launches. Items in a pipeline (`pipes`, from pipelines:get) are grouped under it (withPipes).
+ * launches. Items in a pipeline (`pipes`, from pipelines:list) are grouped under it (withPipes).
  */
 export function useNeedsYou(
   sessions: readonly SessionInfo[],

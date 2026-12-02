@@ -27,7 +27,7 @@ import {
   type TicketStage,
   type IpcResult,
 } from "../shared/types";
-import { agentPatchNotes, askerProblem, gateOfPr, markMergedQuestion, nextSteps, notesStage, prMergeNote, railOf, toldLine } from "./ticketPipelineModel";
+import { agentPatchNotes, askerProblem, gateOfPr, markMergedQuestion, notesStage, prMergeNote, railOf, toldLine } from "./ticketPipelineModel";
 import { ago, plural } from "../shared/format";
 import { createIpcStore } from "./ipcStore";
 import { useAction } from "./useAction";
@@ -36,6 +36,7 @@ import { Modal } from "./Modal";
 import { settled } from "./settled";
 import { useArrivalGuard } from "./answerGuard";
 import { oneLine } from "../shared/team/agentText";
+import { StageNext } from "./StageNext";
 
 
 /** Every ticket's pipeline, and why the first read failed (null once a read or a change has come). */
@@ -75,7 +76,7 @@ export function StageChip({ p, onClick }: { p: TicketPipeline | undefined; onCli
   return (
     <button
       className={`chip stage st-${p.stage}`}
-      data-tip={onClick ? "Ticket pipeline — where this ticket is, and its next step" : undefined}
+      data-tip={onClick ? "Stages — where this ticket is, and its next step" : undefined}
       onClick={
         onClick &&
         ((e) => {
@@ -190,6 +191,10 @@ export interface PipelineProps {
   openRequest?: string;
   /** Any session the window knows of, by id: where the one that asked for a PR is now, which may be off this ticket. */
   sessionNamed?: (id: string) => SessionInfo | undefined;
+  /** Opened from a Create PR… elsewhere: the PR form for that target. */
+  openPr?: PrTarget;
+  /** Opened from a Record feedback… elsewhere: the feedback form. */
+  openFeedback?: boolean;
 }
 
 /**
@@ -666,12 +671,12 @@ export function RequestDismissDialog({ ticketId, requestId, onDone, onClose }: {
  * `openRequest` opens it on an agent's request, its PR form filled from it.
  */
 export function PipelinePanel(props: PipelineProps) {
-  const { ticketId, title, details, sessions, onAskSession, onPosted, openRequest } = props;
+  const { ticketId, title, details, sessions, onAskSession, onPosted, openRequest, openPr, openFeedback } = props;
   const p = usePipelines()[ticketId];
-  const [prFor, setPrFor] = useState<PrTarget | null>(() => p?.requests?.find((r) => r.id === openRequest)?.target ?? null);
+  const [prFor, setPrFor] = useState<PrTarget | null>(() => p?.requests?.find((r) => r.id === openRequest)?.target ?? openPr ?? null);
   // what the user's last word did: whom an approval or a dismissal told, or that the request asked for has gone
   const [said, setSaid] = useState<string | null>(() => (openRequest && !p?.requests?.some((r) => r.id === openRequest) ? "That request has gone: it was answered, replaced or dismissed." : null));
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(openFeedback ? "" : null);
   const [sendFeedback, setSendFeedback] = useState(true);
   const { run, doing, error } = useAction();
   // its buttons take only a click aimed at them, from its opening and from each stage the ticket moves to
@@ -711,19 +716,7 @@ export function PipelinePanel(props: PipelineProps) {
             {stageStep(p.stage) === null && <span className="pl-dim"> · a stage this version of Mockingbird doesn't know</span>}
           </span>
         )}
-        {nextSteps(p?.stage ?? null).map((n) =>
-          n.kind === "stage" ? (
-            <button key={n.label} className={n.primary ? "primary" : "outline"} data-tip={clearing(n.to) ?? undefined} onClick={guard(() => void go(n.to))}>{n.label}</button>
-          ) : n.kind === "pr" ? (
-            <button key={n.label} className="primary" onClick={guard(() => setPrFor(n.target))}>{n.label}</button>
-          ) : n.kind === "approve" ? (
-            <button key={n.label} className="primary" data-tip="Approved in stakeholder testing: the agent that asked for the PR to dev is told to prepare the one to main" disabled={doing("approve")} onClick={guard(approve)}>
-              {n.label}
-            </button>
-          ) : (
-            <button key={n.label} className="outline" onClick={guard(() => setFeedback(""))}>{n.label}</button>
-          )
-        )}
+        <StageNext ticketId={ticketId} title={title} p={p} onPr={setPrFor} onFeedback={() => setFeedback("")} onApprove={() => void approve()} approving={doing("approve")} />
       </div>
       {error && <div className="fp-note err">{error}</div>}
       {said && <div className="fp-note pl-said">{said}</div>}
@@ -840,13 +833,14 @@ export function PipelinePanel(props: PipelineProps) {
   );
 }
 
-/** The pipeline on its own, for tickets reached from an area's header or ⌘K rather than the board. */
+/** A ticket's Stages on their own, reached from an area's header, the Pipelines list, a strip's chip or ⌘K rather than the board. */
 export function PipelineDialog(props: PipelineProps & { onClose: () => void }) {
   const guard = useArrivalGuard();
   return (
     <Modal className="modal pl-modal" onClose={props.onClose}>
       <h3>
-        #{props.ticketId} {props.title}
+        Stages — #{props.ticketId}
+        {props.title && <span className="pl-title"> {props.title}</span>}
       </h3>
       <PipelinePanel {...props} />
       <div className="row">

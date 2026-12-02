@@ -17,7 +17,7 @@ import { AGENT_NAME, DEFAULT_SETTINGS, HELPDESK_GROUP, asQuitAgent, HELPDESK_PRE
 import { tildePath } from "../shared/paths";
 import { CHANGELOG } from "../shared/changelog";
 import { bottomLine, followsBottom, measuredCell } from "../renderer/cachedTerm";
-import { PEEK_HOVER_MS, TOOL_WIDTH } from "../renderer/landscapeModel";
+import { PEEK_HOVER_MS } from "../renderer/landscapeModel";
 import type { SuggestProblem } from "../shared/suggestions";
 import { changedTags, parseCardRules, type TagChange } from "../shared/cardRules";
 import type { MigrationsView } from "../shared/team/migrations";
@@ -50,15 +50,17 @@ import { armFocus } from "../renderer/keyArm";
 import { runSwitchAudit } from "./switchAudit";
 import { assistantApi, openAssistantTab } from "./assistantStub";
 import { pipelinesApi } from "./pipelinesStub";
+import { lanesRecord, livePipelinesApi, type LiveWorld } from "./livePipelines";
+import { runPipelinesAudit } from "./pipelinesAudit";
 import { kickoffAsTicket, LAY_OUT_MAX, layOutPlan, parseTemplateBody, readTemplates, roomAsked, runsPerTicket, startsAtOrchestrator, ticketedLayOutPlan, ticketLine, ticketsLine, wireSettingsOf, withTicket, type DraftShape, type LayOutReply, type LayOutRequest, type TemplateBody, type TemplateDraft, type TemplateStep, type TemplateWire } from "../shared/pipelineTemplates";
 import { checkPlan, ME as PLAN_ME, orchestratorKickoff, readShownPlan, type Plan, type PlanContext, type PlanLaidOut, type PlanView } from "../shared/plans";
-import { asOrchestrated } from "../shared/pipelineEdit";
-import { boardPlan, councilPlan, laidPipeline, lanesPlan, LANES_TICKETS, pipelinePlan, runPlanAudit, ticketsPlan } from "./planAudit";
+import { asOrchestrated, placedStep, stepPlaceOf, type StepPlace } from "../shared/pipelineEdit";
+import { boardPlan, councilPlan, laidLanes, laidPipeline, lanesPlan, LANES_TICKETS, pipelinePlan, runPlanAudit, ticketsPlan } from "./planAudit";
 import { runPipelineAudit } from "./pipelineAudit";
 import { runPanelAudit } from "./panelAudit";
 import { WIRE_AREA, acrossBook, boardTemplates, gateBoardBook, gateMerges, gatePipeline, heldWaitsBook, manyWiresBook, placeWireBoard, runWiresAudit, stripBoardBook, stripBoardOf, twinBook, wireBoardBook, wireBoardSessions } from "./wiresAudit";
 import { runStripAudit } from "./stripAudit";
-import { laidLanes, lanesPlaces, lanesRecord, livePipelinesApi, runSendAudit } from "./sendAudit";
+import { lanesPlaces, runSendAudit, startedCst } from "./sendAudit";
 import { runColourAudit } from "./colourAudit";
 import { runAssistantToolAudit } from "./assistantToolAudit";
 import { openFinishShot } from "./wireNeedsAudit";
@@ -138,7 +140,7 @@ for (let i = 1; i <= Number(new URLSearchParams(location.search).get("lsManyClos
 // ?wires=chain|fanout: the board with the pipeline strip's boards' wires added (stripBoardBook), for its strip in focus
 // (?lsFocus=wb-builder)
 const stripBoard = stripBoardOf(new URLSearchParams(location.search).get("wires"));
-// S5's ?pipeSend=ready (sendAudit.ts): the lanes plan laid out, its first handoff waiting; it brings ?lsWires&lsPlan=lanes
+// S5's ?pipeSend=ready (sendAudit.ts): the lanes plan laid out, its first handoff waiting; it brings ?lsWires&lsPlan=lanes&lsLaid
 const pipeSendQ = new URLSearchParams(location.search).get("pipeSend");
 const lsWiresQ = new URLSearchParams(location.search).get("lsWires") ?? (stripBoard || pipeSendQ !== null ? "" : null);
 const wireBoard = lsWiresQ !== null && !new URLSearchParams(location.search).has("landscapeMany") ? wireBoardSessions(session, WT) : null;
@@ -1471,7 +1473,12 @@ const on = (name: string) => (cb: (...a: any[]) => void) => {
   (listeners[name] ??= new Set()).add(cb);
   return () => listeners[name].delete(cb);
 };
-const emit = (name: string, ...args: unknown[]) => listeners[name]?.forEach((cb) => cb(...args));
+/** What pipelines are worked out from (livePipelines.ts): a change to any of these may be one to them, as main tells. */
+const PIPELINE_SOURCES = new Set(["onWiresChanged", "onSessionsChanged", "onLandscapeChanged"]);
+const emit = (name: string, ...args: unknown[]) => {
+  listeners[name]?.forEach((cb) => cb(...args));
+  if (PIPELINE_SOURCES.has(name)) listeners.onPipelinesChanged?.forEach((cb) => cb());
+};
 const sessionsChanged = () => emit("onSessionsChanged", sessions.map((s) => ({ ...s })));
 /** The team status as main's says it: each room with whether this Mac runs its sessions in its sandbox. */
 const teamNow = (): TeamStatus => {
@@ -1743,7 +1750,8 @@ const api: Record<string, (...a: any[]) => any> = {
     sessions = sessions.map((s) => (s.id === id ? { ...s, status: "idle", waitingReason: null, waitingSince: null } : s));
     sessionsChanged();
   },
-  // main's steps:edit (PipelineEdits.editStep): a not-started step's spec, a model the preview's catalog doesn't list refused
+  // main's steps:edit (PipelineEdits.editStep): a not-started step's spec, its repo and worktree placed as main places
+  // them (stepPlaceOf, placedStep, with no disk to check), a model the preview's catalog doesn't list refused
   editStep: async (id: string, edit: StepEdit) => {
     const p = planned.find((x) => x.id === id);
     if (!p || byId(id)) return err("It has started: only a step that hasn't started yet is edited");
@@ -1751,11 +1759,18 @@ const api: Record<string, (...a: any[]) => any> = {
     const offered = (await api.modelCatalog())[agent];
     if (edit.model && !offered.models.some((m: { id: string }) => m.id === edit.model)) return err(`${AGENT_NAME[agent]} on this Mac doesn't offer “${edit.model}”: pick one it lists, or leave the model out for its default.`);
     if (edit.title !== undefined && !edit.title.trim()) return err("Name the step");
-    const next: SessionInfo = { ...p, planned: { ...p.planned! } };
+    let place: StepPlace | null;
+    try {
+      place = stepPlaceOf(p, edit);
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e));
+    }
+    const next: SessionInfo = place ? placedStep(p, place, "/Users/you") : { ...p, planned: { ...p.planned! } };
     if (edit.title !== undefined) next.title = edit.title.trim();
     if (edit.agent !== undefined) next.agent = edit.agent;
     if (edit.model !== undefined) next.model = edit.model || undefined;
     if (edit.effort !== undefined) next.effort = edit.effort || undefined;
+    if (edit.permissionMode !== undefined) next.permissionMode = edit.permissionMode && edit.permissionMode !== "default" ? edit.permissionMode : undefined;
     if (edit.prompt !== undefined) next.planned!.prompt = edit.prompt?.trim() || undefined;
     planned = planned.map((x) => (x.id === id ? next : x));
     sessionsChanged();
@@ -3097,8 +3112,16 @@ const api: Record<string, (...a: any[]) => any> = {
   teamPaneResync: async (id: string) => emit("onSessionData", id, `\x1bc${buffers[id] ?? ""}`),
   // the app Assistant (assistantStub.ts)
   ...assistantApi(emit, new URLSearchParams(location.search)),
-  // pipelines as records (pipelinesStub.ts)
+  // pipelines as records (pipelinesStub.ts); with ?lsWires, worked out from what's drawn, as main does (livePipelines.ts)
   ...pipelinesApi(emit, new URLSearchParams(location.search)),
+  ...((q) => (wireBoard && !q.has("pipes") ? livePipelinesApi(emit, () => livePipelineWorld(), pipeSendQ !== null || (q.get("lsPlan") === "lanes" && q.has("lsLaid")) ? lanesRecord(now) : {}) : {}))(new URLSearchParams(location.search)),
+  // ?pipeRoom: its pipelines are in a team room's area, where main refuses Run unattended and Resume (PipelineRuns)
+  ...(new URLSearchParams(location.search).has("pipeRoom")
+    ? {
+        pipelinesRun: async () => err("This pipeline is in a team room's area, where automatic gates are off and its wires aren't shared with your teammates, so it can't run unattended."),
+        pipelinesResume: async () => err("This pipeline is in a team room's area now, where automatic gates are off, so its run can't go on."),
+      }
+    : {}),
 };
 
 w.mb = new Proxy(api, {
@@ -3465,6 +3488,42 @@ if (params.has("roomSandboxAsk")) waitFor('.team-room [aria-label^="Sandbox this
   const label = { explorer: "Files", scm: "Changes", search: "Search", run: "Run & debug" }[view ?? ""];
   if (label) waitFor(`.ab-btn[aria-label="${label}"]`, (el) => setTimeout(() => el.click(), 900));
 }
+// ?view=pipelines: the Pipelines list in the side bar (pipelinesStub's four with ?pipes=list, none with =empty, why not
+// with =broken; with ?lsWires, what's drawn: livePipelines.ts). ?pipeView=<id|first>: that pipeline's view opened from
+// the list (`first`: its first row), and ?pipeEdit its Edit; ?pipeSel=<wire> picks that row in it. With ?pipeRun=
+// (pipelinesStub.ts) its unattended run; ?pipeRoom refuses running it, as in a team room's area
+// ?lsGoArea=<key>: that area's row in the area tree clicked, which flies there (its header drawn: Stages, its stage)
+if (params.get("lsGoArea")) waitFor(`.area-tree .lt-area[data-area="${CSS.escape(params.get("lsGoArea")!)}"] .lt-head`, (el) => setTimeout(() => el.click(), 600));
+// ?pipeFrame=<id>: that pipeline's row double-clicked, framing it on the canvas
+if (view === "pipelines" || params.has("pipeView") || params.has("pipeFrame"))
+  waitFor('.ab-btn[data-view="pipelines"]', (el) => {
+    if (el.getAttribute("aria-pressed") !== "true") el.click();
+    const frame = params.get("pipeFrame");
+    if (frame) waitFor(`.pipes-row[data-pipe="${CSS.escape(frame)}"]`, (row) => row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    const want = params.get("pipeView");
+    if (!want) return;
+    waitFor(want === "first" ? ".pipes-row[data-pipe]" : `.pipes-row[data-pipe="${CSS.escape(want)}"]`, (row) => {
+      row.click();
+      if (params.has("pipeEdit")) waitFor('.pv [data-act="edit"]', (b) => b.click());
+      const sel = params.get("pipeSel");
+      if (sel) waitFor(`.pv-wire[data-wire="${CSS.escape(sel)}"], .pv-step[data-step="${CSS.escape(sel)}"]`, (r) => r.click());
+      // ?pipeMenu=<step>: that step's ⋯ menu open, and ?pipeMenuForm=<item> that item picked (skip, replace, again:
+      // its form); ?pipeRunSetup: Run unattended switched on, its panel asking for a budget, and ?pipeRunStart its Start
+      const menu = params.get("pipeMenu");
+      if (menu)
+        // (a popover closes as the window resizes, which --shot's capture does: a CDP capture keeps it)
+        waitFor(`.pv-step[data-step="${CSS.escape(menu)}"] [data-act="step-menu"]`, (b) => {
+          b.click();
+          const form = params.get("pipeMenuForm");
+          if (form) waitFor(`.pv-menu [data-item="${CSS.escape(form)}"]`, (i) => i.click());
+        });
+      if (params.has("pipeRunSetup"))
+        waitFor('.pv .pv-runsw [role="switch"]', (b) => {
+          b.click();
+          if (params.has("pipeRunStart")) waitFor('.pv [data-act="run-start"]', (s) => s.click());
+        });
+    });
+  });
 // a sync failing after the window has read them: main pushes the failure as well as answering with it
 if (badgeFails.has("meters")) setTimeout(() => emit("onMetersChanged", err(METERS_FAIL)), 1000);
 // S8: ?keysSheet opens the shortcuts sheet (from »'s menu when its button is folded), ?newMenu the top bar's + New, and
@@ -3546,6 +3605,8 @@ if (params.has("landscapePipelineAudit")) runPipelineAudit({ calls, waitFor }, p
 // ?landscapePanelAudit=<part> (with ?lsWires&lsPlan=pipeline&lsLaid&lsModels, and focusTool=pipeline for the window's own parts)
 // works the Pipeline window, Save as template from it, a wire's end dragged and steps selected (panelAudit.ts) for test/uiPipelinePanel.test.ts
 if (params.has("landscapePanelAudit")) runPanelAudit({ calls, waitFor }, params.get("landscapePanelAudit") || "open");
+// ?pipelinesAudit=<part> works the Pipelines list, a pipeline's view, its frames and Stages from them (pipelinesAudit.ts) for test/uiPipelines.test.ts
+if (params.has("pipelinesAudit")) runPipelinesAudit({ calls, waitFor }, params.get("pipelinesAudit") || "list");
 // S8: ?landscapeSwitchAudit=stack|locked|palette|notes|place works what the grid offered on the landscape (switchAudit.ts) for test/uiLandscapeSwitch.test.ts
 if (params.has("landscapeSwitchAudit")) {
   const newSession = (over: Partial<SessionInfo>) => {
@@ -9471,6 +9532,17 @@ const wireEnds = (): Pick<WireContext, "end"> => ({
     };
   },
 });
+/** What the preview's pipelines are worked out from (livePipelines.ts), as main's PipelineRuns reads its world. */
+function livePipelineWorld(): LiveWorld {
+  return {
+    landscape,
+    shown: sessions,
+    closed: [...previous, ...planned],
+    known: [...sessions, ...previous, ...planned],
+    book: wireBook,
+    context: { ...wireEnds(), links: wireBook.links, notes: wireBook.notes, fileRefusal: null },
+  };
+}
 /** A change made, as main makes one: counted and sent only when the book is different. */
 const wireChanged = (book: WireBook, id?: string): WireReply => {
   if (book !== wireBook) {
@@ -9939,37 +10011,47 @@ if (laidPlan) {
   landscape.areas[planOrch!.orchestrator.taskGroup!] = area;
   landscape.workspaces[planOrch!.orchestrator.id] = cell(1, 1);
   laidPlan.steps.forEach((st, i) => (landscape.workspaces[st.id] = cell([0, 2, 2, 0, 2][i] ?? 0, [0, 0, 1, 1, 2][i] ?? 0)));
-  if (params.get("focusTool") === "pipeline" && params.has("lsDocked")) {
-    // ?focusTool=pipeline&lsDocked: its Pipeline window docked at the landscape's edge, at full size, showing the
-    // selection's pipeline (?lsSelect=area:5115 selects its area)
-    landscape.tools.wpipe = { tool: "pipeline", docked: true };
-    if (!lsCamera) set("mb.landscape.camera", { x: x - 60, y: y - 120, zoom: 0.38 });
-  } else if (params.get("focusTool") === "pipeline") {
-    // ?focusTool=pipeline: its Pipeline window open on the Orchestrator, right of its cards, in view at a readable zoom
-    const win: Rect = { x: x + AREA_PAD + 3 * (M.w + GAP), y: y + AREA_HEADER, w: TOOL_WIDTH.pipeline, h: 2 * M.h + GAP };
-    area.w += TOOL_WIDTH.pipeline + GAP;
-    landscape.tools.wpipe = { tool: "pipeline", docked: false, area: planOrch!.orchestrator.taskGroup!, session: planOrch!.orchestrator.id, placement: win };
-    const zoom = 0.8;
-    // the side bar takes some 320 px of the window's left
-    if (!lsCamera) set("mb.landscape.camera", { x: win.x + win.w + 40 - (window.innerWidth - 320) / zoom, y: y - 60, zoom });
-  } else if (!lsCamera) set("mb.landscape.camera", { x: x - 60, y: y - 120, zoom: 0.38 });
+  // ?focusTool=pipeline: its pipeline's view open on its editing (the old Pipeline window's), from its frame's Open
+  if (params.get("focusTool") === "pipeline")
+    waitFor(`.pf-frame[data-area="${CSS.escape(planOrch!.orchestrator.taskGroup!)}"] .pf-open`, (el) => {
+      el.click();
+      waitFor('.pv [data-act="edit"]', (b) => b.click());
+    });
   // in view and big enough to read, cards with their headers (the read-only band)
+  if (!lsCamera) set("mb.landscape.camera", { x: x - 60, y: y - 120, zoom: 0.38 });
 }
-// ?pipeSend=ready: the lanes plan laid out, a ticket to a row, Pathlight socket's handoff to CST on VMs waiting for your
-// Send (=into: CST running already); the pipelines worked out from it all as main works them out (sendAudit.ts)
-if (pipeSendQ !== null && planOrch && lsPlanQ === "lanes") {
-  const laid = laidLanes(planOrch, session, WT, now, pipeSendQ === "into");
-  sessions.push(...laid.running);
+// ?lsLaid (with ?lsPlan=lanes): its plan laid out, Pathlight socket done and its handoff to CST on VMs waiting, Writers
+// stop working, the rest not started, a ticket to a row in stage columns (laidLanes; the Pipelines mocks' fixture)
+if (planOrch && lsPlanQ === "lanes" && (params.has("lsLaid") || pipeSendQ !== null) && !params.has("lsBusy")) {
+  const laid = laidLanes(planOrch as ReturnType<typeof lanesPlan>, session, WT, now);
+  sessions.push(...laid.live);
   planned.push(...laid.planned);
   wireBook = { ...wireBook, links: { ...wireBook.links, ...laid.links }, notes: { ...wireBook.notes, ...laid.notes } };
   heldPlans = [];
-  const all = Object.values(landscape.areas);
-  const at = lanesPlaces(planOrch.orchestrator.id, Math.max(0, ...all.map((a) => a.x + a.w)) + AREA_GAP, Math.min(0, ...all.map((a) => a.y)));
-  landscape.areas[planOrch.orchestrator.taskGroup!] = at.area;
+  const S = presetSize("agent", "S");
+  const all = Object.values(landscape.areas).filter((a) => a !== landscape.areas["5162"]);
+  const x = Math.max(0, ...all.map((a) => a.x + a.w)) + AREA_GAP;
+  const y = Math.min(0, ...all.map((a) => a.y));
+  // a lane's caption room at the left (LANE_CAPTION_W), the stage columns WIRED_COLUMN_GAP apart
+  const left = x + AREA_PAD + 320;
+  const cell = (c: number, r: number): Rect => ({ x: left + c * (S.w + 112), y: y + AREA_HEADER + r * (S.h + GAP), ...S });
+  landscape.areas["5162"] = { x, y, w: 2 * AREA_PAD + 320 + 6 * S.w + 5 * 112, h: AREA_HEADER + 6 * (S.h + GAP) + AREA_PAD, repos: [] };
+  for (const [id, [c, r]] of Object.entries(laid.at)) landscape.workspaces[id] = cell(c, r);
+  if (!lsCamera) set("mb.landscape.camera", { x: x - 80, y: y - 140, zoom: 0.24 });
+}
+// ?pipeSend=ready: those laid-out lanes with cards big enough to read Pathlight socket's waiting handoff on, zoomed
+// out to cards as PipeSend.dc.html is drawn, Pathlight socket's turn just ended; =into: CST on VMs running already
+// (sendAudit.ts)
+const lanesArea = landscape.areas["5162"];
+if (pipeSendQ !== null && planOrch && lsPlanQ === "lanes" && lanesArea) {
+  const pathlight = sessions.find((s) => s.id === "ln-pathlight");
+  if (pathlight) pathlight.finishedAt = now - min;
+  const cst = planned.findIndex((s) => s.id === "ln-cst");
+  if (pipeSendQ === "into" && cst >= 0) sessions.push(startedCst(planned.splice(cst, 1)[0], WT, now));
+  const at = lanesPlaces(planOrch.orchestrator.id, lanesArea.x, lanesArea.y);
+  landscape.areas["5162"] = at.area;
   Object.assign(landscape.workspaces, at.workspaces);
   if (!lsCamera) set("mb.landscape.camera", at.camera);
-  Object.assign(api, livePipelinesApi(() => ({ landscape, shown: sessions, closed: [...previous, ...planned], book: wireBook, end: wireEnds().end }), lanesRecord(planOrch.orchestrator.id, now)));
-  for (const ev of ["onWiresChanged", "onSessionsChanged"]) on(ev)(() => emit("onPipelinesChanged"));
 }
 // S5: ?landscapeSendAudit=card|pill|needs|banner (with ?pipeSend=ready) works each place's Send (sendAudit.ts) for test/uiSendSurfaces.test.ts
 if (params.has("landscapeSendAudit")) runSendAudit({ calls, waitFor }, params.get("landscapeSendAudit") || "card");

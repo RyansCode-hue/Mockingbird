@@ -7,9 +7,34 @@
  * The query picks what it shows:
  * - ?pipes=empty: no pipelines yet. ?pipes=broken: none can be worked out, and the list says why (problems).
  * - otherwise the four pipelines.
+ * - ?pipeRun=running|stalled|paused: the first one runs unattended (6 of 20 sends), stopped for you at a failed step,
+ *   or paused. Send all ready, the run's controls, the recoveries and an edit draft's Apply and History answer as main's
+ *   would, changing the fixtures in memory.
  */
-import { PIPELINE_NAME_MAX, type PipelineList, type PipelineRenamed, type PipelineSummary, type PipelineView, type StepView, type WireView } from "../shared/pipelineApi";
-import type { Activity, Handoff, PipelineOrigin } from "../shared/pipelineRuns";
+import {
+  PIPELINE_NAME_MAX,
+  type AppliedSummary,
+  type DraftApplyReply,
+  type DraftCheck,
+  type DraftOp,
+  type LayOutReply,
+  type PipelineList,
+  type PipelineRenamed,
+  type PipelineSummary,
+  type PipelineView,
+  type RunCarriedOn,
+  type RunOptions,
+  type RunReply,
+  type SendReadyItem,
+  type SendReadyReply,
+  type StepRecovered,
+  type StepReplacement,
+  type StepSkipped,
+  type StepView,
+  type UndoApplyReply,
+  type WireView,
+} from "../shared/pipelineApi";
+import { RUN_BUDGET_MAX, STOP_RULES, type Activity, type Handoff, type PipelineOrigin, type PipelineRun } from "../shared/pipelineRuns";
 import type { AgentKind } from "../shared/types";
 import type { Gate, WireType, WireWhen } from "../shared/wires";
 
@@ -57,6 +82,7 @@ function view(o: { id: string; name: string; area: string; origin: PipelineOrigi
     ticket: o.ticket,
     tickets: [...new Set(steps.map((s) => s.ticket!))],
     steps: steps.length,
+    stepIds: steps.map((s) => s.id),
     done: steps.filter((s) => s.status === "done").length,
     failed: steps.filter((s) => s.status === "failed").length,
     working: steps.filter((s) => s.live === "working").map((s) => ({ step: s.id, title: s.title, since: s.promptAt })),
@@ -173,12 +199,158 @@ export function pipelineFixtures(now: number): PipelineView[] {
   return [backoffice, donor, dropdowns, quickView];
 }
 
+/** The run `?pipeRun=` shows on the first pipeline: going (6 of 20 sends), stalled at a failed step, or paused. */
+function runFixture(mode: string | null): PipelineRun | null {
+  const base = { budget: 20, used: 6, startNotStarted: true, stops: [...STOP_RULES] };
+  if (mode === "running") return { ...base, state: "running" };
+  if (mode === "stalled") return { ...base, state: "stalled", stalled: { step: "pv-uat", why: "“UAT host” exited with code 1 before it finished its step", rule: "fails" } };
+  if (mode === "paused") return { ...base, state: "paused" };
+  return null;
+}
+
 export function pipelinesApi(emit: Emit, params: URLSearchParams): Record<string, (...a: any[]) => any> {
   const mode = params.get("pipes");
   const views = mode === "empty" || mode === "broken" ? [] : pipelineFixtures(Date.now());
   const problems = mode === "broken" ? ["The wires can't be read, so pipelines can't be worked out: landscape.json's wires were written by a newer Mockingbird (wire format 2)."] : [];
   const find = (id: string) => views.find((v) => v.summary.id === id);
+  const run0 = runFixture(params.get("pipeRun"));
+  if (run0 && views[0]) views[0].summary.run = run0;
+  const gone = () => err("That pipeline isn't on the landscape any more: the wires that made it were removed or changed.");
+  const changed = (v: PipelineView, a: Activity): RunReply => {
+    v.activity.unshift(a);
+    emit("onPipelinesChanged");
+    return { summary: clone(v.summary), unsaved: null };
+  };
+  /** A run state change as main's PipelineRuns makes it, refused as it refuses one. */
+  const runChange = (id: string, change: (v: PipelineView, run: PipelineRun | null) => { run: PipelineRun; a: Activity } | string) => {
+    const v = find(id);
+    if (!v) return gone();
+    const r = change(v, v.summary.run);
+    if (typeof r === "string") return err(r);
+    v.summary.run = r.run;
+    return changed(v, r.a);
+  };
+  const stepOf = (id: string, step: string) => find(id)?.steps.find((s) => s.id === step);
+  /**
+   * As main's PipelineRunner.carryOnAfter: after step `step` is recovered, a run stopped for you there (or at no step)
+   * goes on within its budget; one paused, stopped for another step, or out of budget stays so, kept in its Activity.
+   */
+  const carryOnAfter = (v: PipelineView, step: string): RunCarriedOn | null => {
+    const run = v.summary.run;
+    if (!run || run.state === "stopped" || run.state === "running") return null;
+    const other = run.state === "stalled" && run.stalled?.step && run.stalled.step !== step ? stepOf(v.summary.id, run.stalled.step) : undefined;
+    let why: string;
+    if (run.state === "paused") why = "Its unattended run is paused: it goes on once you resume it";
+    else if (other) why = `Its unattended run stopped for “${other.title}”, which still needs you: it goes on once that's dealt with, or once you resume it`;
+    else if (run.used >= run.budget) why = `Its unattended run didn't go on: Its budget of ${run.budget} sends is spent: turn Run unattended on again with a new budget`;
+    else {
+      const { stalled: _was, ...rest } = run;
+      v.summary.run = { ...rest, state: "running" };
+      changed(v, { kind: "run", at: Date.now(), did: "resumed" });
+      return { resumed: true };
+    }
+    changed(v, { kind: "run", at: Date.now(), did: "notResumed", why, step });
+    return { resumed: false, why };
+  };
+  // the edit draft's History, by pipeline, as main's PipelineEdits keeps it (the Apply itself changes nothing here)
+  const history = new Map<string, AppliedSummary[]>();
+  let token = 0;
   return {
+    pipelinesSendReady: async (id: string, items: SendReadyItem[]): Promise<SendReadyReply | { error: string }> => {
+      const v = find(id);
+      if (!v) return gone();
+      const sent = items.map((it) => {
+        const w = v.wires.find((x) => x.id === it.wire);
+        if (!w) return { ...it, reply: { refused: "That wire isn't in this pipeline any more." } };
+        if (w.pending?.id !== it.pending) return { ...it, reply: { refused: w.pending ? "What was waiting there has been replaced by something newer: send that instead." : "There's nothing waiting on this wire to send." } };
+        w.delivery = { id: it.pending, state: "sent", at: Date.now() };
+        w.pending = null;
+        w.gate = { state: "sent", gate: w.gate.gate };
+        return { ...it, reply: { state: { book: null, refused: null, wiresRev: 0, problems: [] } } };
+      });
+      v.summary.waits = v.wires.filter((w) => w.gate.state === "ready").length;
+      v.summary.needsYou = v.summary.waits + v.summary.asks;
+      emit("onPipelinesChanged");
+      return { sent };
+    },
+    pipelinesRun: async (id: string, opts: RunOptions) =>
+      runChange(id, (v) => {
+        if (!Number.isInteger(opts?.budget) || opts.budget < 1 || opts.budget > RUN_BUDGET_MAX) return `A run's budget is a whole number of sends from 1 to ${RUN_BUDGET_MAX}`;
+        return { run: { state: "running", budget: opts.budget, used: 0, startNotStarted: !!opts.startNotStarted, stops: [...STOP_RULES] }, a: { kind: "run", at: Date.now(), did: "started", budget: opts.budget } };
+      }),
+    pipelinesPause: async (id: string) =>
+      runChange(id, (_v, run) => (!run || run.state === "stopped" ? "It isn't running unattended." : { run: { ...run, state: "paused" }, a: { kind: "run", at: Date.now(), did: "paused" } })),
+    pipelinesResume: async (id: string) =>
+      runChange(id, (_v, run) => {
+        if (!run || run.state === "stopped") return "It isn't running unattended: turn Run unattended on.";
+        if (run.used >= run.budget) return `Its budget of ${run.budget} sends is spent: turn Run unattended on again with a new budget.`;
+        const { stalled: _was, ...rest } = run;
+        return { run: { ...rest, state: "running" }, a: { kind: "run", at: Date.now(), did: "resumed" } };
+      }),
+    pipelinesStop: async (id: string) =>
+      runChange(id, (_v, run) => {
+        if (!run) return "It isn't running unattended.";
+        const { stalled: _was, ...rest } = run;
+        return { run: { ...rest, state: "stopped" }, a: { kind: "run", at: Date.now(), did: "stopped" } };
+      }),
+    pipelinesRetry: async (id: string, step: string, mode: "retry" | "rerun"): Promise<StepRecovered | { error: string }> => {
+      const s = stepOf(id, step);
+      if (!s) return err(`“${step}” isn't a step of this pipeline.`);
+      if (s.live === "working") return err(`“${s.title}” is running: retry it once it has stopped.`);
+      s.status = "working";
+      s.live = "working";
+      s.exitCode = null;
+      const v = find(id)!;
+      changed(v, { kind: "recovered", at: Date.now(), step, title: s.title, did: mode === "rerun" ? "reran" : "retried" });
+      return { step: { id: step, title: s.title } as never, did: "fresh", said: `“${s.title}” started again as a fresh conversation in its folder, told what it was told before, with its wires.`, run: carryOnAfter(v, step) };
+    },
+    pipelinesSkip: async (id: string, step: string, summary: string): Promise<StepSkipped | { error: string }> => {
+      const s = stepOf(id, step);
+      if (!s) return err(`“${step}” isn't a step of this pipeline.`);
+      if (!String(summary ?? "").trim()) return err("Say what the next steps should be told in its place.");
+      s.status = "done";
+      const v = find(id)!;
+      changed(v, { kind: "recovered", at: Date.now(), step, title: s.title, did: "skipped" });
+      return { steps: [], redacted: 0, run: carryOnAfter(v, step) };
+    },
+    pipelinesReplace: async (id: string, step: string, change: StepReplacement): Promise<StepRecovered | { error: string }> => {
+      const s = stepOf(id, step);
+      if (!s) return err(`“${step}” isn't a step of this pipeline.`);
+      if (change?.agent) s.agent = change.agent;
+      if (change?.model !== undefined) s.model = change.model;
+      const v = find(id)!;
+      changed(v, { kind: "recovered", at: Date.now(), step, title: s.title, did: "replaced" });
+      return { step: { id: step, title: s.title } as never, did: change?.agent ? "fresh" : "restarted", said: `“${s.title}” goes on with its wires.`, run: carryOnAfter(v, step) };
+    },
+    pipelinesRunAgain: async (id: string, ticket: string | { id: string }): Promise<LayOutReply | { error: string }> => {
+      const v = find(id);
+      if (!v) return gone();
+      const t = typeof ticket === "string" ? ticket : ticket?.id;
+      if (!t) return err("Say the ticket to run it again on.");
+      changed(v, { kind: "recovered", at: Date.now(), step: v.steps[0].id, title: v.steps[0].title, did: "ranAgain", ticket: t });
+      return { steps: [], wires: [], started: null, notes: [`Laid out “${v.summary.name}” again on #${t}.`] };
+    },
+    pipelinesCheck: async (ops: DraftOp[]): Promise<DraftCheck> => ({
+      diff: (ops ?? []).map((o, i) => ({ sign: o.kind === "removeWire" ? "−" : o.kind === "insertStep" || o.kind === "addWire" ? "+" : "~", text: o.kind, op: i })),
+      health: { problems: [], passed: ["Every change can be made as the rules stand", "Every wire reaches a step", "No message waiting on a wire is lost", "Every step that hasn't started has a repo"] },
+      seen: `preview-${(ops ?? []).length}`,
+    }),
+    pipelinesApply: async (id: string, ops: DraftOp[], seen: string): Promise<DraftApplyReply | { error: string }> => {
+      if (!find(id)) return gone();
+      if (seen !== `preview-${(ops ?? []).length}`) return { refused: "The pipeline changed since you started editing: review again.", changed: true };
+      const applied: AppliedSummary = { token: `applied-${++token}`, at: Date.now(), lines: ops.map((o) => ({ sign: "~" as const, text: o.kind })), undoRefused: null };
+      history.set(id, [applied, ...(history.get(id) ?? [])]);
+      emit("onPipelinesChanged");
+      return { applied, note: null };
+    },
+    pipelinesUndoApply: async (id: string, t: string): Promise<UndoApplyReply> => {
+      const list = history.get(id) ?? [];
+      if (!list.some((e) => e.token === t)) return { refused: "That Apply can't be undone any more." };
+      history.set(id, list.filter((e) => e.token !== t));
+      emit("onPipelinesChanged");
+      return { undone: t, left: [] };
+    },
+    pipelinesHistory: async (id: string) => (find(id) ? clone(history.get(id) ?? []) : gone()),
     pipelinesList: async (): Promise<PipelineList> => ({ pipelines: views.map((v) => clone(v.summary)), problems: [...problems] }),
     pipelinesGet: async (id: string) => {
       const v = find(id);

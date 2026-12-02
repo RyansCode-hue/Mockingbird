@@ -169,6 +169,43 @@ export function lanesPlan(make: (id: string, over: Partial<SessionInfo>) => Sess
   return { orchestrator, held: { id: "pl-lanes", from: orchestrator.id, at: now - 5 * 60_000, plan } };
 }
 
+/** What Pathlight socket's finish readied for CST on VMs in the laid-out lanes (and in pipelinesStub's own fixture). */
+export const LANES_PATHLIGHT_DONE =
+  "#5160 is done: Pathlight talks to the VM's Postgres through the host socket (compose + env updated, deploy notes in docs/vm.md). Your turn: move CST to the Pathlight VMs. Diff attached (+184 −61).";
+
+/**
+ * lanesPlan laid out (`?lsLaid`, with `?lsWires&lsPlan=lanes`), as the Pipelines mocks draw it: Pathlight socket done
+ * and its handoff to CST on VMs ready at its gate (asking), Writers stop working, the rest not started; a ticket to a
+ * row in the Orchestrator's area, in stage columns. Its wires are pipelinesStub's "Backoffice onto VMs" (lw1–lw7), so
+ * the Pipeline view, its frame and the canvas agree. `cell(col, row)` is where a card goes.
+ */
+export function laidLanes(p: ReturnType<typeof lanesPlan>, make: (id: string, over: Partial<SessionInfo>) => SessionInfo, wt: (branch: string) => string, now: number) {
+  const o = p.orchestrator;
+  const min = 60_000;
+  const step = (key: string, over: Partial<SessionInfo>) => {
+    const st = p.held.plan.steps.find((s) => s.key === key)!;
+    return make(`ln-${key}`, { title: st.name, agent: st.agent === "codex" ? "codex" : "claude", taskGroup: o.taskGroup, ticketId: st.ticket, repoPath: o.repoPath, cwd: wt(`${st.ticket}-${key}`), branch: `${st.ticket}-${key}`, createdAt: now - 30 * min + p.held.plan.steps.indexOf(st), ...over });
+  };
+  const planned = (key: string) => step(key, { status: "idle", branch: null, cwd: o.repoPath ?? o.cwd, planned: { worktree: true, prompt: p.held.plan.steps.find((s) => s.key === key)!.prompt } });
+  const live = [step("pathlight", { status: "idle", promptAt: now - 78 * min }), step("writers", { status: "working", promptAt: now - 38 * min })];
+  const notStarted = ["cst", "uat", "prod", "data"].map(planned);
+  const ask = { when: "finished" as const, gate: "ask" as const };
+  const wire = (i: number, from: string, to: string, more: Partial<Wire> = {}): [string, Wire] => [`lw${i}`, { from: `ln-${from}`, to: `ln-${to}`, type: "handoff", ...ask, createdAt: now - 30 * min + i, ...more } as Wire];
+  const links: Record<string, Wire> = Object.fromEntries([
+    [`lw1`, { from: o.id, to: "ln-pathlight", type: "handoff", ...ask, createdAt: now - 30 * min + 1, delivery: { id: "laid-1", state: "sent", at: now - 78 * min, why: "approved with the plan" } } as Wire],
+    [`lw2`, { from: o.id, to: "ln-writers", type: "handoff", ...ask, createdAt: now - 30 * min + 2, delivery: { id: "laid-2", state: "sent", at: now - 78 * min, why: "approved with the plan" } } as Wire],
+    wire(3, "pathlight", "cst", { pending: { id: "pvp3", body: LANES_PATHLIGHT_DONE, at: now, flags: [] } }),
+    wire(4, "writers", "uat", { type: "context", when: "manual" }),
+    wire(5, "cst", "uat"),
+    wire(6, "uat", "prod", { when: "pr-merged" }),
+    wire(7, "prod", "data"),
+  ]);
+  const notes = { "ln-pathlight": { summary: { text: LANES_PATHLIGHT_DONE, at: now - 2 * min }, hops: 0 }, [o.id]: { summary: { text: "Plan laid out: 6 steps on 6 tickets.", at: now - 79 * min }, hops: 0 } };
+  // a ticket to a row (the Orchestrator's first, Production host back on it), each step in its stage's column
+  const at: Record<string, [col: number, row: number]> = { [o.id]: [0, 0], "ln-prod": [4, 0], "ln-pathlight": [1, 1], "ln-writers": [1, 2], "ln-cst": [2, 3], "ln-uat": [3, 4], "ln-data": [5, 5] };
+  return { live, planned: notStarted, links, notes, at };
+}
+
 /**
  * pipelinePlan laid out (`?lsLaid`, with `?lsWires&lsPlan=pipeline`), as plans:layOut makes it: its Coders and Verifiers
  * not started in the Orchestrator's area, each with its model, wired as the plan has them, with no places yet (they go

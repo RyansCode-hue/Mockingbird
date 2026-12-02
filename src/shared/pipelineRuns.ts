@@ -23,23 +23,40 @@ export const PIPELINE_RUNS_VERSION = 1;
 export const PIPELINE_ORIGINS = ["plan", "template", "wired"] as const;
 export type PipelineOrigin = (typeof PIPELINE_ORIGINS)[number];
 
-/** An unattended run's state: going, held by a person, stopped for a person (`stalled` says why), or turned off. */
+/**
+ * An unattended run's state: going, held (paused by a person, or as Mockingbird started with it going), stopped for a
+ * person (`stalled` says why), or turned off.
+ */
 export const RUN_STATES = ["running", "paused", "stalled", "stopped"] as const;
 export type RunState = (typeof RUN_STATES)[number];
-/** What stops an unattended run: a step asks something, a verdict loops past its rounds, a step fails or exits, the budget runs out. */
-export const STOP_RULES = ["asks", "rounds", "fails", "budget"] as const;
+/**
+ * What stops an unattended run: a step asks something (a question, a permission prompt), a feedback wire reaches its
+ * round limit, a step fails or exits, the budget runs out, or a send fails or can't go by itself.
+ */
+export const STOP_RULES = ["asks", "rounds", "fails", "budget", "sends"] as const;
 export type StopRule = (typeof STOP_RULES)[number];
+/** Sends a run may be given; budget is always one of its stop rules, as a run never sends past it. */
+export const RUN_BUDGET_MAX = 500;
+export const RUN_BUDGET_DEFAULT = 20;
 
-/** An unattended run (the runner's to work out; parsed and kept here). */
+/** Why a run stopped for a person: the rule (none for what always stops it), and the step and wire it's about. */
+export interface RunStall {
+  step?: string;
+  wire?: string;
+  why: string;
+  rule?: StopRule;
+}
+
+/** An unattended run (main/pipelineRunner.ts works it; main/pipelineRuns.ts keeps it). */
 export interface PipelineRun {
   state: RunState;
-  /** Sends it may make by itself, and how many it has. */
+  /** Sends it may make by itself, and how many it has: each counted in this file before the send is written to the wire book. */
   budget: number;
   used: number;
   startNotStarted: boolean;
   stops: StopRule[];
-  /** Where it stopped for a person. */
-  stalled?: { step: string; wire?: string; why: string };
+  /** Why it's paused or stalled, while it is. */
+  stalled?: RunStall;
 }
 
 /** An applied edit's undo entry (the edit slice's to define): only its token and time are read here; the rest is kept as written. */
@@ -49,8 +66,11 @@ export interface AppliedEdit {
   [field: string]: unknown;
 }
 
-/** The delivery states a handoff's history records (wireDelivery's onDelivery). Pasting and unconfirmed are passed over. */
-export const DELIVERY_EVENTS = ["queued", "sent", "placed", "failed", "held"] as const;
+/**
+ * The delivery states a handoff's history records (wireDelivery's onDelivery), and "ready": readied at a gate that asks,
+ * waiting for a person, as no automatic gate or unattended run sends it. Pasting and unconfirmed are passed over.
+ */
+export const DELIVERY_EVENTS = ["ready", "queued", "sent", "placed", "failed", "held"] as const;
 export type DeliveryEventState = (typeof DELIVERY_EVENTS)[number];
 
 /** What wireDelivery tells as a pending's delivery reaches one of DELIVERY_EVENTS, with the body it carries then. */
@@ -62,9 +82,11 @@ export interface DeliveryEvent {
   pending: string;
   state: DeliveryEventState;
   body: string;
-  /** Sent, or held, by an automatic gate rather than a person. */
+  /** Sent, or held, by an automatic gate or an unattended run rather than a person. */
   automatic: boolean;
   why?: string;
+  /** Held or failed by itself: the stop rule it falls under, for a run covering it (none: it always stops one). Not kept. */
+  rule?: StopRule;
   at: number;
 }
 
@@ -99,8 +121,20 @@ export type Activity =
   | { kind: "startFailed"; at: number; step: string; title: string; why: string }
   | { kind: "exited"; at: number; step: string; title: string; code: number | null }
   | { kind: "handoff"; at: number; handoff: string; wire: string; from: string; to: string; fromTitle: string; toTitle: string; state: DeliveryEventState; automatic?: true; why?: string }
-  | { kind: "renamed"; at: number; /** Null: back to the name worked out from its steps. */ name: string | null; was: string };
+  | { kind: "renamed"; at: number; /** Null: back to the name worked out from its steps. */ name: string | null; was: string }
+  | { kind: "run"; at: number; did: RunActivity; why?: string; step?: string; budget?: number }
+  | { kind: "recovered"; at: number; step: string; title: string; did: Recovery; /** The session that carries the step on, when it's a new one. */ as?: string; ticket?: string };
 export type ActivityKind = Activity["kind"];
+/**
+ * What happened to a pipeline's unattended run: turned on (`budget`), paused, resumed by a person, turned off, stopped
+ * for a person (`why`, at `step`), carried on by itself once the step it stopped at was answered, paused as
+ * Mockingbird started with it going, or left stopped after a person recovered `step` (`why`).
+ */
+export const RUN_ACTIVITIES = ["started", "paused", "resumed", "stopped", "stalled", "carried", "restarted", "notResumed"] as const;
+export type RunActivity = (typeof RUN_ACTIVITIES)[number];
+/** A person's recovery of a step: Retry, Re-run from here, Skip and continue, Replace step with…, Run again on another ticket. */
+export const RECOVERIES = ["retried", "reran", "skipped", "replaced", "ranAgain"] as const;
+export type Recovery = (typeof RECOVERIES)[number];
 
 /** A pipeline's stored record, by its id. */
 export interface PipelineRecord {
@@ -151,7 +185,7 @@ const kindIs =
   (v, where) =>
     v === k ? k : fail(where, `is not ${k}`);
 
-const STALLED: Part = { checks: { step: filled, wire: filled, why: str } satisfies Checks<NonNullable<PipelineRun["stalled"]>>, required: ["step", "why"] };
+const STALLED: Part = { checks: { step: filled, wire: filled, why: str, rule: oneOf(STOP_RULES) } satisfies Checks<RunStall>, required: ["why"] };
 const RUN: Part = {
   checks: {
     state: oneOf(RUN_STATES),
@@ -202,6 +236,11 @@ const ACTIVITY: { [K in ActivityKind]: Part } = {
     required: ["kind", "at", "handoff", "wire", "from", "to", "fromTitle", "toTitle", "state"],
   },
   renamed: { checks: { kind: kindIs("renamed"), at: num, name: orNull(filled), was: str } satisfies Checks<ActivityOf<"renamed">>, required: ["kind", "at", "name", "was"] },
+  run: { checks: { kind: kindIs("run"), at: num, did: oneOf(RUN_ACTIVITIES), why: str, step: filled, budget: whole } satisfies Checks<ActivityOf<"run">>, required: ["kind", "at", "did"] },
+  recovered: {
+    checks: { kind: kindIs("recovered"), at: num, step: filled, title: str, did: oneOf(RECOVERIES), as: filled, ticket: filled } satisfies Checks<ActivityOf<"recovered">>,
+    required: ["kind", "at", "step", "title", "did"],
+  },
 };
 const activity: Check<Activity> = (v, where) => {
   const kind = isObj(v) ? v.kind : undefined;
@@ -298,6 +337,32 @@ export function storedPipelineRuns(pipelines: Readonly<Record<string, PipelineRe
   for (const [id, r] of Object.entries(kept)) put(all, id, r);
   for (const [id, r] of Object.entries(pipelines)) put(all, id, r);
   return { v: PIPELINE_RUNS_VERSION, pipelines: all };
+}
+
+// ---- an unattended run's settings ------------------------------------------------------------------
+
+/** What Run unattended is turned on with (pipelines:run): its budget, whether it starts steps not started, and its stop rules. */
+export interface RunOptions {
+  budget: number;
+  startNotStarted: boolean;
+  /** Left out, every rule. "budget" is always among them: a run never sends past its budget. */
+  stops?: StopRule[];
+}
+
+/** Run options from another process, checked, or throws saying what's wrong. */
+export function readRunOptions(raw: unknown): Required<RunOptions> {
+  if (!isObj(raw)) throw new Error("Say the run's budget and whether it starts steps that haven't started");
+  const extra = Object.keys(raw).find((k) => !["budget", "startNotStarted", "stops"].includes(k));
+  if (extra) throw new Error(`A run has no ${JSON.stringify(extra)}: its budget, startNotStarted and stops are its settings`);
+  const budget = raw.budget;
+  if (typeof budget !== "number" || !Number.isInteger(budget) || budget < 1 || budget > RUN_BUDGET_MAX) throw new Error(`A run's budget is a whole number of sends from 1 to ${RUN_BUDGET_MAX}`);
+  if (typeof raw.startNotStarted !== "boolean") throw new Error("Whether a run starts steps that haven't started is true or false");
+  let stops: StopRule[] = [...STOP_RULES];
+  if (raw.stops !== undefined) {
+    if (!Array.isArray(raw.stops) || !raw.stops.every((s) => STOP_RULES.includes(s as StopRule))) throw new Error(`A run's stop rules are some of ${STOP_RULES.join(", ")}`);
+    stops = STOP_RULES.filter((s) => s === "budget" || (raw.stops as unknown[]).includes(s));
+  }
+  return { budget, startNotStarted: raw.startNotStarted, stops };
 }
 
 // ---- history, and its caps ------------------------------------------------------------------------
@@ -581,9 +646,13 @@ export function matchPipelines(
  */
 export function withLiveRefs(r: PipelineRecord, steps: ReadonlySet<string>, wires: ReadonlySet<string>): PipelineRecord {
   const s = r.run?.stalled;
-  if (!s || (steps.has(s.step) && (!s.wire || wires.has(s.wire)))) return r;
-  const { stalled: _gone, ...run } = r.run!;
-  return { ...r, run };
+  const stepGone = !!s?.step && !steps.has(s.step);
+  const wireGone = !!s?.wire && !wires.has(s.wire);
+  if (!s || (!stepGone && !wireGone)) return r;
+  // why it stopped still holds: only what it named that's gone is let go
+  const { step, wire, ...rest } = s;
+  const stalled: RunStall = { ...rest, ...(step && !stepGone ? { step } : {}), ...(wire && !wireGone ? { wire } : {}) };
+  return { ...r, run: { ...r.run!, stalled } };
 }
 
 /** A new record for match `m`: wired by hand, or from a plan when its first step is an Orchestrator. */
@@ -696,6 +765,7 @@ export function pipelineView(m: PipelineMatch, w: PipelineWorldView): PipelineVi
     ticket: r?.ticket ?? tickets[0] ?? null,
     tickets,
     steps: steps.length,
+    stepIds: steps.map((s) => s.id),
     done: steps.filter((s) => s.status === "done").length,
     failed: steps.filter((s) => s.status === "failed").length,
     working: steps.filter((s) => s.live === "working").map((s) => ({ step: s.id, title: s.title, since: s.promptAt })),
