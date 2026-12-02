@@ -47,7 +47,7 @@ export interface PipelinePanelProps {
 const PROMPT_HINT = "What it's told as it starts, ahead of what its handoff carries";
 
 /**
- * A pipeline's window (tool kind "pipeline"): its steps stage by stage, in the order and under the words Tidy and the
+ * A pipeline's editing, shown by its view's Edit (PipelineView.tsx): its steps stage by stage, in the order and under the words Tidy and the
  * stage captions use (pipelineStages), each with its status, title and model chip. A row clicked (or Enter on it)
  * selects its card, brings it into view and opens: what it hands off to, each a picker that moves the wire, and a new
  * handoff; its prompt, editable while it hasn't started; Start now; Remove step. ↑ ↓ move along the rows. Its foot adds

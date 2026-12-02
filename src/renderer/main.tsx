@@ -19,11 +19,16 @@ import { DragLabel, installDragListeners } from "./drag";
 import { resumeExited } from "./resumeFlow";
 import { OVERLAYS, inEditor, ownsKeys } from "./keys";
 import { closeAsks, closeStep, closeWaits, groupChoices, ownWorktree, queueClose, sessionHolding, sessionOutline, startedSince, titleOf, worktreeGone } from "./appModel";
-import { FilesIcon, FolderIcon, ChevronIcon, SessionsIcon, SourceControlIcon, SearchIcon, RunDebugIcon, UpdateIcon, NoteIcon, SparkleIcon, SideBarIcon } from "./Icons";
+import { FilesIcon, FolderIcon, ChevronIcon, SessionsIcon, SourceControlIcon, SearchIcon, RunDebugIcon, UpdateIcon, NoteIcon, SparkleIcon, SideBarIcon, PipelineIcon } from "./Icons";
 import { ActionBar, pickActions, useContextMenu, type Action, type MenuEntry } from "./ContextMenu";
 import { RunView } from "./RunView";
 import { Popover } from "./Popover";
-import { PipelineDialog, RequestDismissDialog, usePipelines, usePipelinesRead } from "./TicketPipeline";
+import { PipelineDialog, RequestDismissDialog, StageChip, usePipelines, usePipelinesRead } from "./TicketPipeline";
+import { PipelinesPanel, pipelineListNow, usePipelineList } from "./PipelinesPanel";
+import { PipelineView } from "./PipelineView";
+import type { StageForm } from "./StageNext";
+import { frameRects, pipelineHolding, type ListArea } from "./pipelineViewModel";
+import type { PipelineSummary } from "../shared/pipelineApi";
 import { HandoffDialog } from "./Handoff";
 import { BriefDialog, ContextWarning, useCostGate } from "./ContextWarning";
 import { UndoTurnDialog } from "./UndoTurn";
@@ -88,7 +93,7 @@ import { FOCUS_MAX_FONT, Landscape, LandscapeBanners, type AreaHooks, type Focus
 import { FocusPanel, isFocusTool, type FocusTool } from "./FocusPanel";
 import { useLandscape, useLandscapeMigration, type LandscapeSave } from "./useLandscape";
 import { NO_READ_NOTES, noteCleared, noteDismissed, noteFailed, type ReadNotes } from "./readNotes";
-import { viewOnlyPatch, ACCENT_NAMES, accentOf, areaAccents, automaticAccent, areaSelectionNow, areaSummary, cardShelf, cardsAfterShare, carryPlan, closedIn, closedListOf, forgetPatch, plannedIn, freeSubName, mentionTarget, newExtraId, newStackName, planJoinStack, planOpenWindow, planPlaceCard, planResizeTile, planRelayoutPipeline, shownPipeline, planLaneBlock, planTidy, planUnstackAll, pipelineOf, pipelinesIn, shortAreaName, presetFor, readProblem, tidyRefusal, renamesLeft, resolveLayout, sameScope, selectionFor, tileSize, undoOf, unstackRefusal, withoutGone, type AreaPlan, type CardView, type GoToAsk, type PipelineStage, type GroupMove, type MovesFailed, type PendingRename, type PlaceHint, type RevealAsk, type ScreenBox, type Tile, type ToolScope, type WindowView } from "./landscapeModel";
+import { viewOnlyPatch, ACCENT_NAMES, accentOf, areaAccents, automaticAccent, areaSelectionNow, areaSummary, cardShelf, cardsAfterShare, carryPlan, closedIn, closedListOf, forgetPatch, plannedIn, freeSubName, mentionTarget, newExtraId, newStackName, planJoinStack, planOpenWindow, planPlaceCard, planResizeTile, planRelayoutPipeline, planLaneBlock, planTidy, planUnstackAll, pipelineOf, pipelinesIn, presetFor, readProblem, tidyRefusal, renamesLeft, resolveLayout, sameScope, selectionFor, tileSize, undoOf, unstackRefusal, withoutGone, type AreaPlan, type CardView, type GoToAsk, type PipelineStage, type GroupMove, type MovesFailed, type PendingRename, type PlaceHint, type RevealAsk, type ScreenBox, type Tile, type ToolScope, type WindowView } from "./landscapeModel";
 import { wiresInOrder } from "../shared/wires";
 import { wiresNow } from "./WireLayer";
 import { droppedNote, unmovedNote } from "./wiresModel";
@@ -102,7 +107,7 @@ import { usePlans } from "./usePlans";
 import { toldLine } from "./ticketPipelineModel";
 import type { Plan, PlanLaidOut, PlanShownAt, PlanView } from "../shared/plans";
 import type { LayOutReply, LayOutRequest, TemplateBody, TemplateDraft, TemplateList } from "../shared/pipelineTemplates";
-import { GAP, LANDSCAPE_FONT, LOOSE_GROUP, areaKeyOf, boundsOf, isWorkspaceTool, own, type Area, type LandscapePatch, type Rect, type Size, type SizePreset, type ToolKind, type ToolWindow as ToolWindowRecord } from "../shared/landscape";
+import { GAP, LANDSCAPE_FONT, LOOSE_GROUP, areaKeyOf, isWorkspaceTool, own, type Area, type LandscapePatch, type Rect, type Size, type SizePreset, type ToolKind, type ToolWindow as ToolWindowRecord } from "../shared/landscape";
 import { CLOSED_BUSY_WHY, actionOf, closedStatus, areaActions as areaModel, artifactsOf, createActions, ghostActions, ghostsActions, menuOf, needsActions, paneRow, pipelineActions, plannedActions, plannedWhere, takenOverWhy, workspaceActions, type Can, type GhostEnv, type GhostsEnv, type ModelAction, type WorkspaceEnv } from "./workspaceActions";
 import { NeedsYou, useNeedsYou } from "./NeedsYou";
 import { useWireNeeds } from "./NeedsWire";
@@ -126,13 +131,16 @@ type SideView = "sessions" | "explorer" | "scm" | "search" | "run"
   // team rooms: team chat
   | "room"
   // the app Assistant: its tab, in the area tree's place (AssistantTab.tsx)
-  | "assistant";
+  | "assistant"
+  // the pipelines, grouped by area, and each ticket area's Stages, in the area tree's place (PipelinesPanel.tsx)
+  | "pipelines";
 /** The landscape's rail adds Artifacts, a tool window of the selected workspace's area (docs/landscape.md, Tools). */
 const ARTIFACTS_VIEW = { id: "artifacts" as const, label: "Artifacts", keys: undefined as string | undefined, Icon: NoteIcon };
 /** The Assistant's tab ends the rail, on the landscape and in focus: it's no tool window, and works on no one workspace. */
 const ASSISTANT_VIEW = { id: "assistant" as const, label: "Assistant", keys: ASSISTANT_KEYS, Icon: SparkleIcon };
 const SIDE_VIEWS: { id: SideView; label: string; keys?: string; Icon: () => React.JSX.Element }[] = [
   { id: "sessions", label: "Sessions", Icon: SessionsIcon },
+  { id: "pipelines", label: "Pipelines", Icon: PipelineIcon },
   { id: "explorer", label: "Explorer", keys: "⇧⌘E", Icon: FilesIcon },
   { id: "scm", label: "Source Control", keys: "⌃⇧G", Icon: SourceControlIcon },
   { id: "search", label: "Search", keys: "⇧⌘F", Icon: SearchIcon },
@@ -142,8 +150,8 @@ const SIDE_VIEWS: { id: SideView; label: string; keys?: string; Icon: () => Reac
 ];
 /** The side bar's panel folded to its rail: its width, px (styles.css's --rail-w). */
 const SIDE_RAIL_W = 56;
-/** The rail while a workspace is in focus: the area tree and the tools that dock beside the workspace (FocusPanel), then the Assistant. */
-const FOCUS_VIEWS: ReadonlySet<SideView> = new Set<SideView>(["sessions", "explorer", "scm", "run"]);
+/** The rail while a workspace is in focus: the area tree, Pipelines and the tools that dock beside the workspace (FocusPanel), then the Assistant. */
+const FOCUS_VIEWS: ReadonlySet<SideView> = new Set<SideView>(["sessions", "pipelines", "explorer", "scm", "run"]);
 
 /** Overlaps before main's first answer: none known, and none unread. */
 const NO_OVERLAPS: OverlapReport = { bySession: {}, unread: {} };
@@ -206,13 +214,20 @@ function App() {
     if (!v) return alert(`${l.now.ownerName}'s copy has no backup here yet — Take it back is offered once it has one`);
     setTakeOverFor({ ...v, back: true });
   };
-  // the ticket pipeline, opened from an area's header, the palette or Needs you (`request`: an agent's PR request, its
-  // form filled from it); and an agent's PR request being dismissed from Needs you
+  // a ticket's Stages, opened from an area's header, the Pipelines list, a strip's chip, the palette or Needs you
+  // (`request`: an agent's PR request, its form filled from it; `form`: a next step's form); and an agent's PR request
+  // being dismissed from Needs you
   const pipelines = usePipelines();
   const pipelinesRead = usePipelinesRead();
+  // the pipelines the wires make (pipelines:list): the Pipelines list, their frames on the canvas, ⌘K
+  const pipesRead = usePipelineList();
   // the Orchestrators' held plans (W17): each a Needs you item, opened in the template picker
   const plansRead = usePlans();
-  const [pipelineFor, setPipelineFor] = useState<{ id: string; title: string; request?: string } | null>(null);
+  const [pipelineFor, setPipelineFor] = useState<{ id: string; title: string; request?: string; form?: StageForm } | null>(null);
+  /** A ticket's Stages dialog, on one of its forms (a next step's Create PR… or Record feedback…). */
+  const openStages = (t: { id: string; title: string }, form: StageForm) => setPipelineFor({ id: t.id, title: t.title || pipelines[t.id]?.title || "", ...(form ? { form } : {}) });
+  /** The pipeline whose view is open over the canvas, and whether it's showing its editing. */
+  const [pipeView, setPipeView] = useState<{ id: string; edit?: boolean } | null>(null);
   const [dismissRequestFor, setDismissRequestFor] = useState<{ ticket: string; request: string } | null>(null);
   // "continue in the other agent" for this session
   const [handoffFor, setHandoffFor] = useState<SessionInfo | null>(null);
@@ -348,6 +363,8 @@ function App() {
    * shown or hidden (mb.side), which closing it goes back to; in focus it takes the side bar's slot (focusSlot).
    */
   const [lsAssistant, setLsAssistant] = usePersisted<boolean>("mb.side.assistant", false);
+  /** The Pipelines list is open: in the side bar in the area tree's place, as the Assistant's tab is (the two take turns). */
+  const [lsPipes, setLsPipes] = usePersisted<boolean>("mb.side.pipelines", false);
   // the session in front of the landscape's workspace in focus (null: none is)
   const [focusFront, setFocusFront] = useState<string | null>(null);
   /**
@@ -357,13 +374,15 @@ function App() {
    * hides it on the landscape too, as it does from there, and the Assistant opened or closed in focus is so on the
    * landscape too.
    */
-  const [focusSlot, setFocusSlot] = useState<"tree" | FocusTool | "assistant" | null | undefined>(undefined);
+  const [focusSlot, setFocusSlot] = useState<"tree" | FocusTool | "assistant" | "pipelines" | null | undefined>(undefined);
   const focusActs = useRef<FocusActs | null>(null);
-  const slot = focusFront && focusSlot !== undefined ? focusSlot : lsAssistant ? "assistant" : sideCollapsed ? null : "tree";
+  const slot = focusFront && focusSlot !== undefined ? focusSlot : lsAssistant ? "assistant" : lsPipes ? "pipelines" : sideCollapsed ? null : "tree";
   /** The tool docked beside the workspace in focus, in the side bar's slot; null when the slot holds anything else. */
-  const sidePanel = slot === "tree" || slot === "assistant" ? null : slot;
+  const sidePanel = slot === "tree" || slot === "assistant" || slot === "pipelines" ? null : slot;
   /** The side bar shows the Assistant's tab. */
   const assistantShown = slot === "assistant";
+  /** The side bar shows the Pipelines list. */
+  const pipesShown = slot === "pipelines";
   const sideHidden = slot === null;
   /** The side bar shows the area tree (or the Team view's room list in its place). */
   const treeShown = slot === "tree";
@@ -593,6 +612,7 @@ function App() {
   /** Show a side bar view, from anywhere: the side bar lives on the Sessions tab. */
   const showView = (v: SideView) => {
     if (v === "assistant") return openAssistant(true);
+    if (v === "pipelines") return openPipes();
     setTab("sessions");
     // the side bar is the area tree, and the other views are tool windows; in focus Files, Git and Run & debug dock
     // beside the workspace in the tree's slot
@@ -606,6 +626,7 @@ function App() {
     if (tool) return showTool(tool, sessions.find((s) => s.id === focused) ?? null);
     setLsTeam(false);
     if (lsAssistant) closeAssistant();
+    setLsPipes(false);
     if (!focusFront) return setSideCollapsed(false);
     if (sidePanel) keysOutOfSide();
     setFocusSlot("tree");
@@ -618,6 +639,7 @@ function App() {
   /** The side bar folded to its rail, whatever it holds (the tree, a docked tool, the Assistant's tab). */
   const foldSide = () => {
     if (lsAssistant && !focusFront) closeAssistant();
+    if (!focusFront) setLsPipes(false);
     hideTree();
   };
   /** The corner capsule's fold button and ⌘\: the side bar folded to its rail, or shown again on the area tree. */
@@ -1448,6 +1470,7 @@ function App() {
   /** Show the Assistant's tab (on the landscape's tab), its message box taking the keyboard when `keys`. */
   const openAssistant = (keys: boolean) => {
     setTab("sessions");
+    setLsPipes(false);
     setLsAssistant(true);
     if (focusFront) {
       if (sidePanel) keysOutOfSide();
@@ -1463,6 +1486,26 @@ function App() {
   };
   /** Its rail button and ⇧⌘A: closed if it's showing, else shown with the message box ready to type in. */
   const toggleAssistant = () => (tab === "sessions" && assistantShown ? closeAssistant() : openAssistant(true));
+  /** Show the Pipelines list in the side bar (on the landscape's tab), in the Assistant's place when that's open. */
+  const openPipes = () => {
+    setTab("sessions");
+    if (lsAssistant && !focusFront) closeAssistant();
+    setLsPipes(true);
+    if (focusFront) {
+      if (sidePanel) keysOutOfSide();
+      setFocusSlot("pipelines");
+    }
+  };
+  /** Close it: on the landscape the side bar goes back to the area tree, or hidden, as it was; in focus the slot empties. */
+  const closePipes = () => {
+    if (document.activeElement?.closest(".pipes")) {
+      if (focusFront) focusActs.current?.keysToTerminal();
+      else armFocus(landscapeHome());
+    }
+    setLsPipes(false);
+    if (focusFront) setFocusSlot(null);
+  };
+  const togglePipes = () => (tab === "sessions" && pipesShown ? closePipes() : openPipes());
   /** Ask from ⌘K: the tab opens to show the work, the message box ready for the next question. */
   const askAssistant = (text: string) => {
     openAssistant(true);
@@ -1560,6 +1603,11 @@ function App() {
    * it's docked instead, and said.
    */
   const openWindow = (tool: ToolKind, scope: ToolScope | null, id?: string, beside: Rect | null = null): boolean => {
+    // a pipeline has a view of its own, not a window (the Assistant's Pipeline, docked or in an area, opens it)
+    if (tool === "pipeline") {
+      openPipeline(scope && "area" in scope ? scope.area : null, scope && "area" in scope ? (scope.member ?? null) : scope ? scope.session : (selectedAny?.id ?? null));
+      return true;
+    }
     const l = lsNow.current?.landscape;
     const layout = layoutNow.current;
     if (!l || !layout) return false;
@@ -1647,10 +1695,21 @@ function App() {
     if (!a || !showTool("chat", null, roomChatAfterOpen.key)) teamViewOn(roomChatAfterOpen.roomId);
   }, [landscapeLayout, roomChatAfterOpen]);
   const closeWindow = (id: string) => void lsChange({ tools: { [id]: null } }, "closing the window");
+  // a Pipeline window an older version left in landscape.json is closed: a pipeline opens in its view now (the file
+  // still reads the kind, so an older version reading it back finds nothing it doesn't know)
+  const oldPipeWindows = Object.entries(landscapeState?.landscape.tools ?? {})
+    .filter(([, w]) => w.tool === "pipeline")
+    .map(([id]) => id)
+    .join("\n");
+  useEffect(() => {
+    if (!oldPipeWindows || migration.step.kind !== "done" || readProblem(landscapeState)) return;
+    console.info(`[mockingbird] closing the Pipeline window(s) ${oldPipeWindows.split("\n").join(", ")}: pipelines open in their own view now`);
+    void lsChange({ tools: Object.fromEntries(oldPipeWindows.split("\n").map((id) => [id, null])) }, "closing the old Pipeline window");
+  }, [oldPipeWindows, migration.step.kind]);
   /** Whether `tool` is open where the rail would open it: docked, or placed on the selected workspace (or its area). */
   const toolOpen = (tool: ToolKind) => Object.values(landscapeState?.landscape.tools ?? {}).some((w) => openOn(w, tool, selScope(tool)));
   /** The rail's views and the tools they are on the landscape. */
-  const toolOfView = (v: SideView): ToolKind | null => ({ explorer: "files", scm: "changes", search: "search", run: "run", room: "chat", sessions: null, assistant: null } as const)[v];
+  const toolOfView = (v: SideView): ToolKind | null => ({ explorer: "files", scm: "changes", search: "search", run: "run", room: "chat", sessions: null, assistant: null, pipelines: null } as const)[v];
 
   // ---- in focus: the side bar's slot holds the area tree or one tool docked beside the workspace (FocusPanel) ----
   /** The session in front of the workspace in focus, one of this Mac's or a teammate's; null with none in focus. */
@@ -1823,7 +1882,8 @@ function App() {
         );
       }
       case "pipeline":
-        return pipelinePanel(area, [s?.id, ...selectedIds], () => {});
+        // a pipeline opens in its view now; a window of it kept in landscape.json is closed once it's seen
+        return <div className="fp-note">Pipelines open in their own view now: Pipelines in the side bar lists them.</div>;
       case "artifacts": {
         if (!area) return <div className="fp-note">Select a workspace in an area: the area's artifacts show here.</div>;
         const shelf = shelfFor(area);
@@ -1850,12 +1910,6 @@ function App() {
   const windowFor = (w: WindowView, seen: boolean) => {
     const s = w.win.session ? sessions.find((x) => x.id === w.win.session) ?? null : null;
     const area = w.area ?? (s && areaKeyOf(s) !== LOOSE_GROUP ? areaKeyOf(s) : null);
-    if (w.win.tool === "pipeline") {
-      // its member first, then the selection: the switcher makes another member its own
-      const prefer = [w.win.session, ...selectedIds];
-      const member = (id: string) => void lsChange({ tools: { [w.id]: { ...w.win, session: id } } }, "showing another of its pipelines");
-      return { scope: w.area ? shortAreaName(w.area, areaTitle(w.area)) : null, head: pipelineHead(w.area, prefer), body: pipelinePanel(w.area, prefer, member) };
-    }
     if (isWorkspaceTool(w.win.tool)) {
       if (!s) return { scope: "Its workspace closed", body: <div className="fp-note">The workspace this window was opened on has closed. Close the window, or dock it to follow the selected workspace.</div> };
       return { scope: [area && areaTitle(area), s.branch ?? titleOf(s)].filter(Boolean).join(" · "), body: toolBody(w.win.tool, s, area, w.id, w.rect, seen) };
@@ -1888,10 +1942,7 @@ function App() {
       <aside className="ls-dock" aria-label="Docked tools">
         {docked.map(({ id, win }) => {
           const ws = isWorkspaceTool(win.tool);
-          // a docked Pipeline window shows the selection's, a selected step's area too
-          const pipeArea = win.tool === "pipeline" ? (selectedArea ?? ((g) => (g && g.area !== LOOSE_GROUP ? g.area : null))(landscapeLayout?.ghosts.find((x) => x.members.some((m) => selSteps.includes(m.id))))) : null;
-          const prefer = [dockPick[id], ...selectedIds];
-          const scope = ws ? (focusedSession ? [selectedArea && areaTitle(selectedArea), focusedSession.branch ?? titleOf(focusedSession)].filter(Boolean).join(" · ") : null) : win.tool === "pipeline" ? (pipeArea ? shortAreaName(pipeArea, areaTitle(pipeArea)) : null) : selectedArea ? areaTitle(selectedArea) : null;
+          const scope = ws ? (focusedSession ? [selectedArea && areaTitle(selectedArea), focusedSession.branch ?? titleOf(focusedSession)].filter(Boolean).join(" · ") : null) : selectedArea ? areaTitle(selectedArea) : null;
           return (
             <ToolWindow
               key={id}
@@ -1907,9 +1958,8 @@ function App() {
                 openWindow(win.tool, to, id);
               }}
               onClose={() => closeWindow(id)}
-              head={win.tool === "pipeline" ? pipelineHead(pipeArea, prefer) : undefined}
             >
-              {win.tool === "pipeline" ? pipelinePanel(pipeArea, prefer, (m) => setDockPick((d) => ({ ...d, [id]: m }))) : toolBody(win.tool, ws ? focusedSession : null, ws ? null : selectedArea, id)}
+              {toolBody(win.tool, ws ? focusedSession : null, ws ? null : selectedArea, id)}
             </ToolWindow>
           );
         })}
@@ -2372,7 +2422,7 @@ function App() {
     const pipe = layout && !s.shell ? pipelineOf(layout, s.id, bookWires()) : null;
     if (!pipe) return undefined;
     return {
-      open: pipe.area === LOOSE_GROUP ? { no: "Its pipeline is in no area: move it into one to open its window" } : () => openPipeline(pipe.area, s.id),
+      open: () => openPipeline(pipe.area === LOOSE_GROUP ? null : pipe.area, s.id),
       insertAfter: () => insertAfter(s),
       relayout: () => relayoutPipeline(s.id),
     };
@@ -2561,11 +2611,91 @@ function App() {
     ];
   };
 
-  // ---- a pipeline's window (PipelinePanel.tsx): its steps stage by stage, from an area's ⋯, a card's menu or ⌘K ----
-  /** The landscape's wire edits, for the Pipeline window's pickers (Landscape's wireEditRef). */
+  // ---- a pipeline's view (PipelineView.tsx), over the canvas: from the Pipelines list, a frame's Open, an area's ⋯, a
+  // card's menu, a pane's or ⌘K. Its Edit shows the old Pipeline window's editing (PipelinePanel.tsx) ----
+  /** The landscape's wire edits, for the editing's pickers (Landscape's wireEditRef). */
   const wireEditRef = useRef<WireEdits | null>(null);
-  /** A docked Pipeline window's switcher pick, by window id: a docked window has no member of its own. */
-  const [dockPick, setDockPick] = useState<Record<string, string>>({});
+  /** The landscape's areas for the Pipelines list, in its order: each with its ticket, when it's a work item's. */
+  const listAreas = (): ListArea[] => (landscapeLayout?.areas ?? []).filter((a) => a.key !== LOOSE_GROUP).map((a) => ({ key: a.key, title: areaTitle(a.key), ticket: ticketOfGroup(a.key) }));
+  const openPipelineView = (id: string, edit = false) => {
+    setTab("sessions");
+    setPipeView((v) => (v?.id === id ? { id, edit: edit || v.edit } : { id, edit }));
+  };
+  const closePipelineView = () => {
+    setPipeView(null);
+    if (document.activeElement?.closest(".pv") || keyboardNowhere()) armFocus(landscapeHome());
+  };
+  /**
+   * The view of the pipeline `member` is a step of, else area `area`'s first pipeline (the one its first step is in, else
+   * one that reaches it): what an area's ⋯, a card's or pane's menu, ⌘K and the Assistant open. Said when there's none.
+   */
+  const openPipeline = (area: string | null, member: string | null) => {
+    const r = pipelineListNow();
+    const list = r.list?.pipelines ?? [];
+    const p = (member ? pipelineHolding(list, member) : null) ?? (area ? (list.find((x) => x.areas[0] === area) ?? list.find((x) => x.areas.includes(area))) : null);
+    if (p) return openPipelineView(p.id);
+    if (!r.list) return lsSay(r.error ? `The pipelines couldn't be read: ${r.error}` : "The pipelines haven't been read yet: try again in a moment");
+    lsSay(area ? `No wires join ${areaTitle(area)}'s workspaces into a pipeline yet` : "It isn't a step of a pipeline");
+  };
+  /** A pipeline framed on the canvas: its view closed, the camera fitting every area's part of it. */
+  const framePipeline = (p: Pick<PipelineSummary, "id" | "areas" | "stepIds" | "name">) => {
+    const layout = layoutNow.current;
+    const rects = layout ? frameRects(layout, p.stepIds).map((f) => f.rect) : [];
+    if (!rects.length) return lsSay(`${p.name} isn't drawn on the landscape now (its area may be collapsed)`);
+    setPipeView(null);
+    setTab("sessions");
+    setGoTo({ area: p.areas[0] ?? "", n: ++asked.current, avoid: null, rects });
+  };
+  /** A step's Open in the view: the view closed, its card selected and brought into view. */
+  const revealStep = (id: string) => {
+    const s = knownSession(id);
+    if (!s) return lsSay("That step isn't on the landscape any more");
+    setPipeView(null);
+    revealCard(s);
+  };
+  /** The view's Send: exactly the message shown, through the landscape's own send path (Landscape's wireActs). */
+  const sendFromView = async (wire: string, pending: string, body: string): Promise<string | null> => {
+    const acts = wireNeeds.actsRef.current;
+    if (!acts) return "The landscape isn't up to send it from: try again once it is";
+    return acts.send(wire, pending, body);
+  };
+  /** The view's Edit: the old Pipeline window's editing, on the area of the pipeline's first step, with Re-lay out. */
+  const pipelineEditor = (v: { steps: { id: string; area: string }[] }) => {
+    const first = v.steps[0];
+    if (!first) return <div className="fp-note">Its steps aren't on the landscape, so there's nothing to edit here.</div>;
+    return (
+      <>
+        <div className="pv-edit-bar">
+          <span>Changes here apply at once.</span>
+          <button type="button" className="pv-btn sm" data-act="relayout" data-tip="Its steps in stage columns along its wires: the rest of the area stays put unless it's in the way — Undo puts it back" onClick={() => relayoutPipeline(first.id)}>
+            Re-lay out
+          </button>
+        </div>
+        {pipelinePanel(first.area === LOOSE_GROUP ? null : first.area, [first.id], (id) => {
+          const p = pipelineHolding(pipeListNow(), id);
+          if (p) openPipelineView(p.id, true);
+        })}
+      </>
+    );
+  };
+  const pipeListNow = () => pipelineListNow().list?.pipelines ?? [];
+  /** In focus, session `s`'s ticket's stage chip (its own ticket, else its area's), which opens its Stages; null on no ticket. */
+  const focusStageFor = (s: SessionInfo): { key: string; node: React.ReactNode } | null => {
+    const id = ticketOfSession(s);
+    if (!id) return null;
+    const p = pipelines[id];
+    const t = { id, title: p?.title ?? s.ticketTitle ?? "" };
+    return {
+      key: `${id}:${p?.stage ?? ""}:${t.title}`,
+      node: p ? (
+        <StageChip p={p} onClick={() => openStages(t, null)} />
+      ) : (
+        <button type="button" className="chip stage" data-tip={`Stages — track #${id} from coding to done`} onClick={() => openStages(t, null)}>
+          Stages
+        </button>
+      ),
+    };
+  };
   /** The sessions selected on the landscape: the selected workspace's, and the steps. */
   const selectedIds: ReadonlySet<string> = new Set([...(focused ? [focused] : []), ...selSteps]);
   const stepWhere = (s: SessionInfo): StepWhere => (s.planned ? "planned" : isRemote(s) ? "theirs" : sessions.some((x) => x.id === s.id) ? "running" : "closed");
@@ -2580,32 +2710,6 @@ function App() {
       setSelSteps([]);
       setFocused(s.id);
     }
-  };
-  /**
-   * The Pipeline window on area `area`, on the pipeline `member` is in (else the selected card's, else its first): one
-   * placed there already is put on it; a docked one shows the selection's, so `member` is selected; else one is placed
-   * beside the pipeline's cards (planOpenWindow), docked when the area has no room for it.
-   */
-  const openPipeline = (area: string, member: string | null) => {
-    const l = lsNow.current?.landscape;
-    const layout = layoutNow.current;
-    if (!l || !layout) return;
-    setTab("sessions");
-    const wires = bookWires();
-    if (!pipelinesIn(layout, area, wires).length) return lsSay(`No wires join ${areaTitle(area)}'s workspaces into a pipeline yet`);
-    const placed = Object.entries(l.tools).find(([, w]) => w.tool === "pipeline" && !w.docked && w.area === area);
-    if (placed) {
-      if (member && placed[1].session !== member) void lsChange({ tools: { [placed[0]]: { ...placed[1], session: member } } }, "showing its pipeline");
-      return;
-    }
-    if (Object.values(l.tools).some((w) => w.tool === "pipeline" && w.docked)) {
-      const s = member ? knownSession(member) : undefined;
-      if (s) selectCard(s);
-      else if (selectedArea !== area) selectArea(area);
-      return;
-    }
-    const pipe = member ? pipelineOf(layout, member, wires) : pipelinesIn(layout, area, wires)[0];
-    openWindow("pipeline", { area, ...(member ? { member } : {}) }, undefined, pipe ? boundsOf(pipe.tiles.map((t) => t.rect)) : null);
   };
   /** A pipeline's row clicked: its card selected and brought into view (a closed one's isn't: it can't be selected). */
   const revealCard = (s: SessionInfo) => {
@@ -2662,7 +2766,7 @@ function App() {
       };
       setTemplateSave({ draft: x.draft, leftOut: [], simplified: x.plan.simplified, ...(x.plan.differ ? { rows: { rows: x.plan.rows, ticket: x.plan.ticket!, choose } } : {}) });
     });
-  /** A Pipeline window's view on `area`, showing the pipeline of the first of `prefer` in one; `onMember` its switcher. */
+  /** The Pipeline view's editing on `area`, showing the pipeline of the first of `prefer` in one; `onMember` its switcher. */
   const pipelinePanel = (area: string | null, prefer: readonly (string | null | undefined)[], onMember: (id: string) => void) => (
     <PipelinePanel
       layout={landscapeLayout ?? { tiles: [], ghosts: [] }}
@@ -2683,24 +2787,6 @@ function App() {
       onSaveTemplate={savePipelineTemplate}
     />
   );
-  /** A Pipeline window's Re-lay out, in its head: the pipeline it shows (the first of `prefer`'s), as its cards' menus lay it out. */
-  const pipelineHead = (area: string | null, prefer: readonly (string | null | undefined)[]) =>
-    area ? (
-      <button
-        type="button"
-        className="ls-win-btn ls-win-txt"
-        data-act="relayout"
-        data-tip="Its pipeline in stage columns along its wires: the rest of the area stays put unless it's in the way — Undo puts it back"
-        onClick={() => {
-          const layout = layoutNow.current;
-          const shown = layout ? shownPipeline(layout, area, bookWires(), prefer).shown : null;
-          if (!shown) return lsSay(`No wires join ${areaTitle(area)}'s workspaces into a pipeline yet`);
-          relayoutPipeline(shown.key);
-        }}
-      >
-        Re-lay out
-      </button>
-    ) : null;
   /**
    * Session `s`'s action `key` as its model has it, for what offers it outside the model's menus (the context chip,
    * the Changes tool, ⌘K), so none of them can run what the menus refuse.
@@ -3376,7 +3462,7 @@ function App() {
           onSeen={onLsSeen}
           switcher={sideCollapsed}
           onShowTree={() => showView("sessions")}
-          treeHidden={sideCollapsed || lsTeam || lsAssistant}
+          treeHidden={sideCollapsed || lsTeam || lsAssistant || lsPipes}
           actionsFor={actionsFor}
           chromeFor={chromeFor}
           windowFor={windowFor}
@@ -3398,6 +3484,8 @@ function App() {
           nextStep={addNextStep}
           focusRef={focusActs}
           onFocusFront={onFocusFront}
+          frames={pipesRead.list ? { pipelines: pipesRead.list.pipelines, onOpen: (id) => openPipelineView(id) } : undefined}
+          stageFor={focusStageFor}
         />
         </BadgeContext.Provider>
         {/* in focus, tools dock on the left, in the side bar's slot (FocusPanel); the right edge's are the landscape's */}
@@ -3917,7 +4005,7 @@ function App() {
         const docks = focusFront && isFocusTool(tool) ? tool : null;
         const label = tool ? TOOL_NAME[tool] : viewLabel;
         const where = docks ? "docked beside the workspace in focus" : tool === "artifacts" || tool === "chat" ? "a window in the selected workspace's area" : "a window beside the selected workspace";
-        const on = docks ? sidePanel === docks : tool ? toolOpen(tool) : id === "assistant" ? assistantShown : id === "sessions" && treeShown && !lsTeam;
+        const on = docks ? sidePanel === docks : tool ? toolOpen(tool) : id === "assistant" ? assistantShown : id === "pipelines" ? pipesShown : id === "sessions" && treeShown && !lsTeam;
         // what the selection's menu has off is off here too (a click says why)
         const no = tool && !on ? (docks ? toolGate(tool, focusSession) : toolGate(tool, selectedAny, selArea)) : null;
         const badge =
@@ -3933,7 +4021,9 @@ function App() {
                 ? `${label}${keys ? ` (${keys})` : ""} — ${on ? (docks ? "close it" : "close its window") : no ?? where}`
                 : id === "assistant"
                   ? `${label} (${keys}) — ${on ? "close it" : "ask about your sessions, or for a change to them"}`
-                  : `${label}${keys ? ` (${keys})` : ""}${on ? " — click to hide the side bar (⌘\\)" : ""}`
+                  : id === "pipelines"
+                    ? `${label} — ${on ? "close it" : "every pipeline, and each ticket's Stages"}`
+                    : `${label}${keys ? ` (${keys})` : ""}${on ? " — click to hide the side bar (⌘\\)" : ""}`
             }
             aria-label={label}
             aria-pressed={on}
@@ -3941,6 +4031,7 @@ function App() {
             onClick={() => {
               if (docks) return no ? lsSay(no) : toggleFocusTool(docks);
               if (id === "assistant") return toggleAssistant();
+              if (id === "pipelines") return togglePipes();
               if (!tool) return on ? hideTree() : showView("sessions");
               // every icon on the folded rail opens the side bar: a tool's window opens beside it (or stays open)
               if (sideHidden) {
@@ -4108,8 +4199,22 @@ function App() {
           <div className="side-inner" style={{ width: sideW }}>
           {focusPanel()}
           {assistantShown && <AssistantTab assistant={assistant} home={landscapeHome} onClose={closeAssistant} onEscape={keysOutOfAssistant} />}
-          {/* kept while a tool or the Assistant is in its slot, so the tree and the room's chat keep what they had */}
-          <div className={`side-view ${sidePanel || assistantShown ? "off" : ""}`}>
+          {pipesShown && (
+            <PipelinesPanel
+              read={pipesRead}
+              areas={listAreas()}
+              stages={pipelines}
+              open={pipeView?.id ?? null}
+              accent={(k) => areaAccents(landscapeLayout?.areas ?? []).get(k) ?? null}
+              areaTitle={areaTitle}
+              onOpen={(id) => openPipelineView(id)}
+              onFrame={framePipeline}
+              onStages={openStages}
+              onClose={closePipes}
+            />
+          )}
+          {/* kept while a tool, the Assistant or Pipelines is in its slot, so the tree and the room's chat keep what they had */}
+          <div className={`side-view ${sidePanel || assistantShown || pipesShown ? "off" : ""}`}>
           <div className="side-head">
             {/* the side bar is the area tree (designs B and L) */}
             <span className="side-title">{lsTeam ? "Team rooms" : "Landscape"}</span>
@@ -4186,6 +4291,22 @@ function App() {
 
         <div className="main">
           {landscapeMain()}
+          {pipeView && (
+            <PipelineView
+              key={pipeView.id}
+              id={pipeView.id}
+              stages={pipelines}
+              areaTicket={ticketOfGroup}
+              onStages={(t) => openStages(t, null)}
+              edit={!!pipeView.edit}
+              onEdit={(on) => setPipeView((v) => v && { ...v, edit: on })}
+              editor={pipelineEditor}
+              onClose={closePipelineView}
+              onReveal={revealStep}
+              onFrame={(v) => framePipeline(v.summary)}
+              onSend={sendFromView}
+            />
+          )}
           {panelOpen && (
             <BottomPanel
               states={runStates}
@@ -4345,10 +4466,12 @@ function App() {
             { label: "Shortcuts — every key on the landscape", kbd: "?", run: () => setKeysOpen(true) },
             // the landscape: each area to fly to
             ...(landscapeLayout?.areas ?? []).map((a) => ({ label: `Go to ${areaTitle(a.key)} — its area on the landscape`, run: () => viewOnlyPick(() => goToArea(a.key)) })),
-            // each area's pipeline window, on the selected card's pipeline when it's in one there
-            ...(landscapeLayout?.areas ?? [])
-              .filter((a) => pipelinesIn(landscapeLayout!, a.key, bookWires()).length)
-              .map((a) => ({ label: `Pipeline · ${shortAreaName(a.key, areaTitle(a.key))} — its steps, models and handoffs, stage by stage`, run: () => openPipeline(a.key, null) })),
+            // each pipeline's view, and each ticket area's Stages
+            ...(pipesRead.list?.pipelines ?? []).map((p) => ({ label: `Pipeline · ${p.name} — its run sheet, handoffs and activity`, run: () => openPipelineView(p.id) })),
+            ...listAreas()
+              .filter((a) => a.ticket)
+              .map((a) => ({ label: `Stages — #${a.ticket!.id}${a.ticket!.title ? ` ${a.ticket!.title}` : ""}`, run: () => openStages(a.ticket!, null) })),
+            { label: pipesShown && tab === "sessions" ? "Hide Pipelines" : "Pipelines — every pipeline, and each ticket's Stages", run: togglePipes },
             { label: sideHidden ? "Show the side bar" : "Fold the side bar", kbd: "⌘\\", run: toggleSide },
             // the landscape: every ghost at once (Reopen all), while there are any
             ...ghostsActions(ghostRows(null, "the landscape"))
@@ -4409,9 +4532,8 @@ function App() {
                   { label: `${focusedSession.muted ? "Unmute" : "Mute"} notifications from ${titleOf(focusedSession)}`, run: () => toggleMute(focusedSession) },
                   ...((a) => (a ? [{ label: `Undo a turn of ${titleOf(focusedSession)} — put its files back`, run: () => a.onPick(), off: a.disabled ? a.title : undefined }] : []))(paneAction(focusedSession, "undo")),
                   ...((a) => (a ? [{ label: `Continue in ${AGENT_NAME[otherAgent(focusedSession.agent)]} — hand ${titleOf(focusedSession)} over with a summary`, run: () => a.onPick(), off: a.disabled ? a.title : undefined }] : []))(paneAction(focusedSession, "handoff")),
-                  ...(ticketOfGroup(topOf(focusedSession))
-                    ? [{ label: `Ticket pipeline — #${topOf(focusedSession)}`, run: () => setPipelineFor(ticketOfGroup(topOf(focusedSession))) }]
-                    : []),
+                  // its own ticket's Stages, where that isn't its area's (whose row is listed with every area's)
+                  ...((t) => (t && !listAreas().some((a) => a.ticket?.id === t) ? [{ label: `Stages — #${t}`, run: () => openStages({ id: t, title: focusedSession.ticketTitle ?? "" }, null) }] : []))(ticketOfSession(focusedSession)),
                 ]
               : []),
             { label: "Next waiting session", kbd: "⌥⇥", run: cycleWaiting },
@@ -4563,10 +4685,12 @@ function App() {
 
       {pipelineFor && (
         <PipelineDialog
-          key={`${pipelineFor.id}:${pipelineFor.request ?? ""}`}
+          key={`${pipelineFor.id}:${pipelineFor.request ?? ""}:${JSON.stringify(pipelineFor.form ?? null)}`}
           ticketId={pipelineFor.id}
           title={pipelineFor.title}
           openRequest={pipelineFor.request}
+          openPr={pipelineFor.form && "pr" in pipelineFor.form ? pipelineFor.form.pr : undefined}
+          openFeedback={!!pipelineFor.form && "feedback" in pipelineFor.form}
           // a session counts toward its ticket as main's ticket tools count it (ticketOfSession), so the one that asked is here
           sessions={workSessions.filter((s) => (topOf(s) === pipelineFor.id || ticketOfSession(s) === pipelineFor.id) && !isRemote(s))}
           sessionNamed={(id) => sessions.find((s) => s.id === id)}

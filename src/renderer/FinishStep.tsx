@@ -12,10 +12,11 @@ export interface WireActs {
   /** Wire `id`'s send popover (W4c's Show); why it can't open (the wire has gone), when it can't. */
   show: (id: string) => string | null;
   /**
-   * Send what waits at wire `id`'s gate as it is, only while that's still pending `pendingId` (namedSendRefusal; the send
-   * popover shows what's there otherwise); settles with why nothing was sent, or null.
+   * Send what waits at wire `id`'s gate as it is (or as `body`, its edit shown to the person), only while that's still
+   * pending `pendingId` (namedSendRefusal; the send popover shows what's there otherwise); settles with why nothing was
+   * sent, or null.
    */
-  send: (id: string, pendingId: string) => Promise<string | null>;
+  send: (id: string, pendingId: string, body?: string) => Promise<string | null>;
   /** Session `id`'s Finish step popover; why it can't open, when it can't. */
   finish: (id: string) => string | null;
 }

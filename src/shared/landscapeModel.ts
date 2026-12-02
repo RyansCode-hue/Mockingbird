@@ -352,6 +352,8 @@ export interface GoToAsk {
   area: string;
   n: number;
   avoid?: ScreenBox | null;
+  /** What to fit in view instead of the area: a pipeline's frames, across the areas it's in. */
+  rects?: readonly Rect[];
 }
 
 /** The narrowest room beside a box that what's brought into view is fitted into; with less, the whole view is used. */

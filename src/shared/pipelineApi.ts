@@ -79,6 +79,8 @@ export interface PipelineSummary {
   /** Every ticket its steps work on, in step order. */
   tickets: string[];
   steps: number;
+  /** Its steps' session ids, in stage order: what the canvas frames and a member's Open find it by. */
+  stepIds: string[];
   done: number;
   failed: number;
   /** Its steps working now, each since it took its prompt. */

@@ -3,8 +3,9 @@ import * as path from "path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./helpers";
 
-// A pipeline's window, Save as template from it, a wire's end dragged to another step, and not-started steps selected,
-// in the UI preview in real headless Chrome: local only (CI runners have no desktop); the script passes a mock keychain.
+// A pipeline's editing (its view's Edit, which the old Pipeline window held), Save as template from it, a wire's end
+// dragged to another step, and not-started steps selected, in the UI preview in real headless Chrome: local only (CI
+// runners have no desktop); the script passes a mock keychain.
 // ?landscapePanelAudit (src/preview/panelAudit.ts) works laidPipeline's Orchestrator and its four not-started steps
 // with the page's own events and reports what it saw and what main was asked.
 const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -26,10 +27,11 @@ async function audit(part: string, window = true, laid = ""): Promise<Record<str
   return out;
 }
 
-describe.skipIf(!local)("a pipeline's window", () => {
+describe.skipIf(!local)("a pipeline's editing", () => {
   it("opens from its area's ⋯ on its stages, in Tidy's order and words, and walks its rows with ↑ ↓ and Enter; a card's menu opens it too", async () => {
     const o = await audit("open", false);
-    expect(o.head).toEqual(["Pipeline", "#5115"]);
+    // it opens the pipeline's view, whose Edit is this editing, Re-lay out at its head
+    expect(o.head).toEqual(["Orchestrator", "Done editing"]);
     expect(o.relayoutInHead).toBe(true);
     expect(o.stages).toEqual([
       { word: "Orchestrator", rows: ["Orchestrator"] },
@@ -44,7 +46,10 @@ describe.skipIf(!local)("a pipeline's window", () => {
     expect(o.enterOpened).toBe("true");
     expect(o.stepSelected).toBe(true);
     expect(o.cardMenu).toContain("Open pipeline");
+    // the card's Open pipeline keeps the one view, still editing; no Pipeline window is placed on the canvas
     expect(o.windows).toBe(1);
+    expect(o.stillEditing).toBe(true);
+    expect(o.oldWindows).toBe(0);
   }, 120_000);
 
   it("changes a not-started step's model from its row's chip at once, and asks before restarting a running one", async () => {

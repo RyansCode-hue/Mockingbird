@@ -112,14 +112,14 @@ export interface PipelineCans {
   insertAfter?: Can;
   /** Re-lay out pipeline: its pipeline's workspaces and steps in stage columns, the rest of its area left where it is. */
   relayout?: Can;
-  /** Open pipeline: its pipeline's panel (PipelinePanel.tsx), on it. */
+  /** Open pipeline: its pipeline's view (PipelineView.tsx). */
   open?: Can;
 }
 
 /** A pipeline card's edits, in its menu's wires section. */
 export function pipelineActions(p: PipelineCans | undefined): ModelAction[] {
   return [
-    ...(p?.open ? [{ section: "wires" as const, key: "openPipeline", label: "Pipeline", menuLabel: "Open pipeline", icon: <PipelineIcon />, title: "Its pipeline's steps, models and handoffs, stage by stage, in a window", ...can(p.open) }] : []),
+    ...(p?.open ? [{ section: "wires" as const, key: "openPipeline", label: "Pipeline", menuLabel: "Open pipeline", icon: <PipelineIcon />, title: "Its pipeline's view: its run sheet, what waits to be sent, and what happened", ...can(p.open) }] : []),
     ...(p?.insertAfter ? [{ section: "wires" as const, key: "insertAfter", label: "Insert step", menuLabel: "Insert step after…", title: "A step that waits after this one, handed off to before what came next", ...can(p.insertAfter) }] : []),
     ...(p?.relayout ? [{ section: "wires" as const, key: "relayout", label: "Re-lay out", menuLabel: "Re-lay out pipeline", title: "Its pipeline in stage columns along its wires, from where it starts: the rest of the area stays put unless it's in the way — Undo puts it back", ...can(p.relayout) }] : []),
   ];
@@ -551,7 +551,7 @@ export function areaActions(env: AreaEnv): ModelAction[] {
   if (env.ghosts) out.push(...ghostsActions(env.ghosts));
   out.push({ section: "tools", key: "tool:artifacts", label: "Artifacts", icon: <NoteIcon />, title: env.room ? "The room's artifacts" : "The area's artifacts, on this Mac", onPick: env.artifacts });
   if (env.room) out.push({ section: "tools", key: "tool:chat", label: "Chat", icon: env.chatIcon, title: "The room's chat", onPick: env.chat });
-  if (env.pipeline) out.push({ section: "tools", key: "tool:pipeline", label: "Pipeline", menuLabel: "Pipeline…", icon: <PipelineIcon />, title: "Its pipeline's steps, models and handoffs, stage by stage", onPick: env.pipeline });
+  if (env.pipeline) out.push({ section: "tools", key: "tool:pipeline", label: "Pipeline", menuLabel: "Pipeline…", icon: <PipelineIcon />, title: "Its pipeline's view: its run sheet, what waits to be sent, and what happened", onPick: env.pipeline });
   for (const m of messageModes(env.messages.defaultSend)) {
     const on = (env.messages.mode ?? "") === m.value;
     out.push({ section: "messages", key: `msg:${m.value || "default"}`, label: m.label, title: m.title, icon: on ? "✓" : undefined, pressed: on, onPick: () => env.messages.set(m.value) });

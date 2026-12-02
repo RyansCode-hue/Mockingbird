@@ -696,6 +696,7 @@ export function pipelineView(m: PipelineMatch, w: PipelineWorldView): PipelineVi
     ticket: r?.ticket ?? tickets[0] ?? null,
     tickets,
     steps: steps.length,
+    stepIds: steps.map((s) => s.id),
     done: steps.filter((s) => s.status === "done").length,
     failed: steps.filter((s) => s.status === "failed").length,
     working: steps.filter((s) => s.live === "working").map((s) => ({ step: s.id, title: s.title, since: s.promptAt })),

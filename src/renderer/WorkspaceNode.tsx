@@ -77,6 +77,7 @@ export function WorkspaceNode({
   body,
   modelChip,
   strip,
+  stageChip,
 }: {
   tile: Tile;
   /** A stack's sub-group, shown before its tabs. */
@@ -126,6 +127,8 @@ export function WorkspaceNode({
   modelChip?: React.ReactNode;
   /** In focus, the pipeline strip (PipelineStrip.tsx) under the header, exactly as tall as focusRoom was told. */
   strip?: React.ReactNode;
+  /** In focus with no strip, its ticket's stage chip, beside its ticket. */
+  stageChip?: React.ReactNode;
 }) {
   const s = tile.front;
   const waiting = tile.members.some((m) => m.status === "waiting");
@@ -340,6 +343,7 @@ export function WorkspaceNode({
             {chips(true)}
             {chrome.chips.contextChip}
             <TicketChip session={s} />
+            {stageChip}
             <OverlapChip overlaps={chrome.chips.overlaps} onJump={chrome.chips.onJump} />
             {finish && (
               // its step finished by you (W5, WireFinishStep.dc.html A): offered while it has a handoff or feedback wire out

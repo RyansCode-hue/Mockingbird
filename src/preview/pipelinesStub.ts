@@ -57,6 +57,7 @@ function view(o: { id: string; name: string; area: string; origin: PipelineOrigi
     ticket: o.ticket,
     tickets: [...new Set(steps.map((s) => s.ticket!))],
     steps: steps.length,
+    stepIds: steps.map((s) => s.id),
     done: steps.filter((s) => s.status === "done").length,
     failed: steps.filter((s) => s.status === "failed").length,
     working: steps.filter((s) => s.live === "working").map((s) => ({ step: s.id, title: s.title, since: s.promptAt })),
