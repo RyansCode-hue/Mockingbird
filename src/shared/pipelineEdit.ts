@@ -1,5 +1,63 @@
-import { AGENT_NAME, ticketIdOf, type AgentKind, type SessionInfo } from "./types";
+import { isObj } from "./landscape";
+import { isPermissionMode, type PermissionMode } from "./permissionModes";
+import { AGENT_KINDS, AGENT_NAME, ticketIdOf, type AgentKind, type ModelChange, type SessionInfo, type StepEdit } from "./types";
 import type { TemplateBody } from "./pipelineTemplates";
+import { wiresInOrder, type Wire } from "./wires";
+
+const EDIT_KEYS = ["title", "agent", "model", "effort", "permissionMode", "prompt", "repoPath", "worktree"] as const;
+const EDIT_SAYS = "its title, agent, model, effort, permission mode, prompt, repo and worktree";
+
+/** `raw` as a StepEdit, or throws saying what's wrong with its shape. What it names is checked against the step next. */
+export function readStepEdit(raw: unknown): StepEdit {
+  if (!isObj(raw)) throw new Error(`A step's edit is ${EDIT_SAYS}`);
+  const extra = Object.keys(raw).find((k) => !(EDIT_KEYS as readonly string[]).includes(k));
+  if (extra) throw new Error(`A step has no ${JSON.stringify(extra)} to edit: ${EDIT_SAYS} are`);
+  const out: StepEdit = {};
+  if (raw.title !== undefined) {
+    if (typeof raw.title !== "string") throw new Error("A step's title is text");
+    out.title = raw.title;
+  }
+  if (raw.agent !== undefined) {
+    if (!AGENT_KINDS.includes(raw.agent as AgentKind)) throw new Error(`There's no agent ${JSON.stringify(raw.agent)}: a step runs Claude or Codex`);
+    out.agent = raw.agent as AgentKind;
+  }
+  for (const k of ["model", "effort"] as const) {
+    const v = raw[k];
+    if (v === undefined) continue;
+    if (v !== null && typeof v !== "string") throw new Error(`A step's ${k} is a name, or null for its agent's default`);
+    out[k] = typeof v === "string" && !v.trim() ? null : (v as string | null);
+  }
+  if (raw.permissionMode !== undefined) {
+    if (raw.permissionMode !== null && !isPermissionMode(raw.permissionMode)) throw new Error(`“${String(raw.permissionMode).slice(0, 40)}” isn't a permission mode`);
+    out.permissionMode = raw.permissionMode as PermissionMode | null;
+  }
+  if (raw.prompt !== undefined) {
+    if (raw.prompt !== null && typeof raw.prompt !== "string") throw new Error("A step's prompt is text");
+    out.prompt = raw.prompt as string | null;
+  }
+  if (raw.repoPath !== undefined) {
+    if (raw.repoPath !== null && typeof raw.repoPath !== "string") throw new Error("A step's repo is a folder's path, or null for none");
+    out.repoPath = typeof raw.repoPath === "string" && raw.repoPath.trim() ? raw.repoPath.trim() : null;
+  }
+  if (raw.worktree !== undefined) {
+    if (typeof raw.worktree !== "boolean") throw new Error("Whether a step works in a worktree of its own is true or false");
+    out.worktree = raw.worktree;
+  }
+  return out;
+}
+
+/** `raw` as a ModelChange naming a model, an effort or both, or throws. */
+export function readModelChange(raw: unknown): ModelChange {
+  if (!isObj(raw) || (raw.model === undefined && raw.effort === undefined)) throw new Error("Say the model, the effort or both: null for its agent's default");
+  const out: ModelChange = {};
+  for (const k of ["model", "effort"] as const) {
+    const v = raw[k];
+    if (v === undefined) continue;
+    if (v !== null && typeof v !== "string") throw new Error(`A ${k} is a name, or null for its agent's default`);
+    out[k] = typeof v === "string" && !v.trim() ? null : (v as string | null);
+  }
+  return out;
+}
 
 /** What a step inserted next to sessions takes from them when its spec doesn't say: its agent, model and effort. */
 export interface StepDefaults {
@@ -16,6 +74,33 @@ export interface StepDefaults {
 export function insertDefaults(a: Pick<SessionInfo, "agent" | "model" | "effort" | "shell"> | null | undefined, b?: Pick<SessionInfo, "agent" | "model" | "effort" | "shell"> | null): StepDefaults {
   const from = [a, b].find((s) => s && !s.shell);
   return { agent: from?.agent ?? "claude", model: from?.model ?? null, effort: from?.effort ?? null };
+}
+
+/**
+ * An inserted step's agent, model and effort: what its request names, the rest its neighbours' (`defaults`). Another
+ * agent than theirs starts at its own defaults rather than their model.
+ */
+export function insertSpec(req: { agent?: AgentKind | null; model?: string | null; effort?: string | null }, defaults: StepDefaults): StepDefaults {
+  const other = !!req.agent && req.agent !== defaults.agent;
+  return {
+    agent: req.agent ?? defaults.agent,
+    model: req.model !== undefined ? req.model : other ? null : defaults.model,
+    effort: req.effort !== undefined ? req.effort : other ? null : defaults.effort,
+  };
+}
+
+/** Whether session `s` works in a worktree of its own: a not-started step as its spec says, else its folder isn't its repo's checkout. */
+export const worksInWorktree = (s: Pick<SessionInfo, "planned" | "repoPath" | "cwd">): boolean => (s.planned ? s.planned.worktree : !!s.repoPath && s.cwd !== s.repoPath);
+
+/**
+ * How `step`, inserted after `a` and ahead of `b` (either may be missing), is wired: between them, their handoff A→B
+ * (`moved`) takes it as its from end and A→step is added; after `a` alone A→step is added, ahead of `b` alone step→B.
+ * Null when both are named and no handoff runs from A to B.
+ */
+export function insertWiring(a: string | null, b: string | null, step: string, links: Readonly<Record<string, Wire>>): { moved: string | null; add: { from: string; to: string } } | null {
+  const moved = a && b ? (wiresInOrder(links).find(([, w]) => w.type === "handoff" && w.from === a && w.to === b)?.[0] ?? null) : null;
+  if (a && b && !moved) return null;
+  return { moved, add: a ? { from: a, to: step } : { from: step, to: b! } };
 }
 
 /** A model's short name for a card's chip: "opus" as "Opus", "claude-sonnet-4-5[1m]" as "Sonnet 4.5", "gpt-5.1-codex" as is. */

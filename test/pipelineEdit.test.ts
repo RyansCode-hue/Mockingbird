@@ -6,8 +6,9 @@ import { tempDir } from "./helpers";
 import { readLaunchModels, type ChosenModel, type LaunchModels, type ModelReport } from "../src/main/agentModels";
 import { LandscapeStore } from "../src/main/landscape";
 import { WireService } from "../src/main/wires";
-import { PipelineEdits, modelRefusal } from "../src/main/pipelineEdit";
+import { CHANGED_SINCE, PipelineEdits, modelRefusal } from "../src/main/pipelineEdit";
 import { sameModelLine } from "../src/main/sessions";
+import { specOfStep, withFix, type DraftFix, type DraftOp } from "../src/shared/pipelineDraft";
 import type { ModelCatalog, NewSessionRequest, SessionInfo } from "../src/shared/types";
 import type { WireReply } from "../src/shared/wires";
 
@@ -65,7 +66,8 @@ async function setup(opts: { catalog?: ModelCatalog | null; whileReadingCatalog?
   m.readClaudeHelp = async () => "Usage: claude [options]\n";
   const logged: string[] = [];
   const log = (context: string, err: unknown) => void logged.push(`${context}: ${err instanceof Error ? err.message : String(err)}`);
-  const landscape = new LandscapeStore({ file: path.join(tempDir("ls"), "landscape.json"), emit: () => {}, log });
+  const file = path.join(tempDir("ls"), "landscape.json");
+  const landscape = new LandscapeStore({ file, emit: () => {}, log });
   const wires = new WireService({ store: landscape, sessions: m, roomOf: () => null, takenOver: () => null, log });
   const forgot: string[] = [];
   const edits = new PipelineEdits({
@@ -82,7 +84,7 @@ async function setup(opts: { catalog?: ModelCatalog | null; whileReadingCatalog?
     },
     log,
   });
-  return { m, store, wires, edits, logged, forgot };
+  return { m, store, wires, edits, logged, forgot, file, landscape };
 }
 const pane = (o: Partial<NewSessionRequest> = {}): NewSessionRequest => ({ repoPath: null, useWorktree: false, agent: "claude", title: "a", ...o });
 const step = (m: Awaited<ReturnType<typeof setup>>["m"], title: string, o: Record<string, unknown> = {}) => m.planStep({ title, agent: "claude", repoPath: null, worktree: false, taskGroup: "5200", ...o });
@@ -537,6 +539,214 @@ describe("inserting a step", () => {
     expect(wires.get().book!.links[ab]).toMatchObject({ from: a.id, to: b.id });
     expect(forgot).toHaveLength(1);
     expect(m.planned().map((s) => s.title)).toEqual(["B"]);
+  });
+});
+
+describe("a not-started step's repo", () => {
+  it("sets its repo and worktree in its record, where it starts from, and puts it back to none", async () => {
+    const { m, edits } = await setup();
+    const repo = tempDir("backoffice");
+    const s = step(m, "Security review");
+    expect(await edits.editStep(s.id, { repoPath: repo, worktree: true })).toMatchObject({ repoPath: repo, cwd: repo, kind: "work", planned: { worktree: true } });
+    // another repo alone keeps how it works there
+    const infra = tempDir("infra");
+    expect(await edits.editStep(s.id, { repoPath: infra })).toMatchObject({ repoPath: infra, cwd: infra, planned: { worktree: true } });
+    expect(await edits.editStep(s.id, { repoPath: null })).toMatchObject({ repoPath: null, cwd: os.homedir(), kind: "assistant", planned: { worktree: false } });
+  });
+
+  it("refuses a step that has started, a repo that isn't there, a worktree with no repo, and a step working in another's folder, changing nothing", async () => {
+    const { m, edits, store } = await setup();
+    const repo = tempDir("backoffice");
+    const run = await m.create(pane());
+    await expect(edits.editStep(run.id, { repoPath: repo })).rejects.toThrow("It has started: only a step that hasn't started yet is edited");
+    const s = step(m, "Docs");
+    const shares = m.planStep({ title: "Reviewer", agent: "claude", repoPath: null, worktree: false, taskGroup: "5200", sharesWith: s.id });
+    const before = JSON.stringify(store.state.sessions);
+    await expect(edits.editStep(s.id, { repoPath: path.join(repo, "nope") })).rejects.toThrow(/nope isn't there/);
+    await expect(edits.editStep(s.id, { worktree: true })).rejects.toThrow("A worktree needs a repo");
+    await expect(edits.editStep(s.id, { repoPath: 7 })).rejects.toThrow(/a folder's path/);
+    await expect(edits.editStep(shares.id, { repoPath: repo })).rejects.toThrow(/works in another session's folder/);
+    expect(JSON.stringify(store.state.sessions)).toBe(before);
+  });
+});
+
+describe("a draft applied at once", () => {
+  /** Builder (running) → Verifier (not started, in a backoffice worktree) → Docs (not started, no repo), Builder's context link to Docs, and a closed session. */
+  async function pipeline() {
+    const s = await setup();
+    const repo = tempDir("backoffice");
+    const a = await s.m.create(pane({ title: "Builder", taskGroup: "5200" }));
+    const b = step(s.m, "Verifier", { repoPath: repo, worktree: true });
+    const c = step(s.m, "Docs");
+    const old = await s.m.create(pane({ title: "Old", taskGroup: "5200", model: "opus" }));
+    s.m.kill(old.id, false);
+    const ab = made(s.wires.add(a.id, b.id, "handoff", { template: "Check: {summary}" }));
+    const bc = made(s.wires.add(b.id, c.id, "handoff"));
+    const ac = made(s.wires.add(a.id, c.id, "context"));
+    const specs = () => s.m.planned().map((x) => [x.id, specOfStep(x)]);
+    const modelOf = (id: string) => s.m.resumable().find((x) => x.id === id)?.model;
+    return { ...s, repo, a, b, c, old, ab, bc, ac, specs, modelOf, bytes: () => fs.readFileSync(s.file, "utf8") };
+  }
+  type P = Awaited<ReturnType<typeof pipeline>>;
+  const draft = (p: P): DraftOp[] => [
+    { kind: "insertStep", key: "new:sec", after: p.a.id, before: p.b.id, title: "Security review" },
+    { kind: "editStep", step: "new:sec", edit: { prompt: "check the auth", permissionMode: "plan" } },
+    { kind: "editStep", step: p.c.id, edit: { repoPath: p.repo, worktree: true } },
+    { kind: "setModel", step: p.old.id, change: { model: "sonnet" } },
+    { kind: "addWire", key: "new:fb", from: p.c.id, to: p.b.id, type: "feedback" },
+    { kind: "repoint", wire: p.ac, to: "new:sec" },
+    { kind: "removeWire", wire: p.bc },
+  ];
+  const apply = async (p: P, ops: DraftOp[]) => {
+    const r = await p.edits.applyDraft("pipe-1", ops, (await p.edits.check(ops)).seen);
+    if (!("applied" in r)) throw new Error(r.refused);
+    return r;
+  };
+
+  it("makes every change as a single edit makes it, a new step's key read as the step it adds, with one History entry", async () => {
+    const p = await pipeline();
+    const ops = draft(p);
+    const checked = await p.edits.check(ops);
+    expect(checked.health.problems.filter((x) => x.blocks)).toEqual([]);
+    const r = await p.edits.applyDraft("pipe-1", ops, checked.seen);
+    if (!("applied" in r)) throw new Error(r.refused);
+    expect(r.note).toBeNull();
+    expect(r.applied.lines).toEqual(checked.diff.map(({ sign, text }) => ({ sign, text })));
+    const sec = p.m.planned().find((s) => s.title === "Security review")!;
+    // its permission mode and prompt through editPlanned
+    expect(sec).toMatchObject({ permissionMode: "plan", planned: { prompt: "check the auth" } });
+    const links = p.wires.get().book!.links;
+    expect(links[p.ab]).toMatchObject({ from: sec.id, to: p.b.id, template: "Check: {summary}" });
+    expect(Object.values(links).filter((w) => w.from === p.a.id && w.to === sec.id).map((w) => w.type).sort()).toEqual(["context", "handoff"]);
+    expect(links[p.ac]).toMatchObject({ from: p.a.id, to: sec.id, type: "context" });
+    expect(links[p.bc]).toBeUndefined();
+    expect(Object.values(links).some((w) => w.type === "feedback" && w.from === p.c.id && w.to === p.b.id)).toBe(true);
+    expect(p.m.planned().find((s) => s.id === p.c.id)).toMatchObject({ repoPath: p.repo, cwd: p.repo, planned: { worktree: true } });
+    expect(p.modelOf(p.old.id)).toBe("sonnet");
+    expect(p.edits.historyOf("pipe-1")).toEqual([{ token: r.applied.token, at: r.applied.at, lines: r.applied.lines, undoRefused: null }]);
+    expect(p.edits.historyOf("pipe-2")).toEqual([]);
+  });
+
+  it("takes every change back when one fails midway, the wire book byte for byte as it was, and says which failed", async () => {
+    const p = await pipeline();
+    // a repo that isn't there passes the check (it reads no disk) and fails as it's made, last
+    const ops: DraftOp[] = [...draft(p), { kind: "editStep", step: p.b.id, edit: { repoPath: "/nowhere/at-all" } }];
+    const bytes = p.bytes();
+    const specs = p.specs();
+    const r = await p.edits.applyDraft("pipe-1", ops, (await p.edits.check(ops)).seen);
+    expect(r).toMatchObject({ failed: { op: 7, why: "/nowhere/at-all isn't there" } });
+    expect("refused" in r && r.refused).toMatch(/^Change 8 of 8 \(“Verifier” works in a worktree of at-all instead of a worktree of backoffice-\w+\) couldn't be made: \/nowhere\/at-all isn't there\. The changes before it were taken back, so nothing was applied\.$/);
+    expect("left" in r && r.left).toBe(false);
+    expect(p.bytes()).toBe(bytes);
+    expect(p.specs()).toEqual(specs);
+    expect(p.modelOf(p.old.id)).toBe("opus");
+    expect(p.forgot).toHaveLength(1);
+    expect(p.edits.historyOf("pipe-1")).toEqual([]);
+    // the moves and the removal it took back leave nothing for the wires' own Undo to offer
+    expect([p.wires.repointUndoable(p.ab), p.wires.repointUndoable(p.ac), p.wires.restorable(p.bc)]).toEqual([false, false, false]);
+  });
+
+  it("puts a whole Apply back with its one Undo, byte for byte, and only once", async () => {
+    const p = await pipeline();
+    const bytes = p.bytes();
+    const specs = p.specs();
+    const r = await apply(p, draft(p));
+    expect(p.bytes()).not.toBe(bytes);
+    expect(await p.edits.undoApply("pipe-1", r.applied.token)).toEqual({ undone: r.applied.token, left: [] });
+    expect(p.bytes()).toBe(bytes);
+    expect(p.specs()).toEqual(specs);
+    expect(p.modelOf(p.old.id)).toBe("opus");
+    expect(p.edits.historyOf("pipe-1")).toEqual([]);
+    expect(await p.edits.undoApply("pipe-1", r.applied.token)).toEqual({ refused: "That Apply can't be undone any more." });
+  });
+
+  it("refuses an Undo, changing nothing, once what it would put back has changed since", async () => {
+    const p = await pipeline();
+    const { applied } = await apply(p, draft(p));
+    const sec = p.m.planned().find((s) => s.title === "Security review")!;
+    await p.edits.editStep(sec.id, { title: "Security review two" });
+    let bytes = p.bytes();
+    expect(await p.edits.undoApply("pipe-1", applied.token)).toEqual({ refused: "It can't be undone: “Security review two” has started or been edited since." });
+    expect(p.edits.historyOf("pipe-1")[0].undoRefused).toBe("“Security review two” has started or been edited since");
+    expect(p.bytes()).toBe(bytes);
+    // a wire made to the step it inserted since: its Undo won't forget that wire with the step
+    await p.edits.editStep(sec.id, { title: "Security review" });
+    made(p.wires.add(sec.id, p.c.id, "context"));
+    bytes = p.bytes();
+    expect(await p.edits.undoApply("pipe-1", applied.token)).toEqual({ refused: "It can't be undone: “Security review” has wires made since: take them away first, or forget it from its menu." });
+    expect(p.bytes()).toBe(bytes);
+  });
+
+  it("keeps what an Undo couldn't put back in History, said, for its Undo to finish later", async () => {
+    const p = await pipeline();
+    const { applied } = await apply(p, draft(p));
+    // a handoff back from Docs to Verifier since: Verifier → Docs, which the Apply removed, would make a loop
+    const loop = made(p.wires.add(p.c.id, p.b.id, "handoff"));
+    const r = await p.edits.undoApply("pipe-1", applied.token);
+    expect(r).toEqual({ undone: applied.token, left: ["the wire “Verifier” → “Docs” stays removed (That would make a cycle of handoffs: a loop needs a feedback wire, so its rounds can stop it.)"] });
+    expect(p.m.planned().some((s) => s.title === "Security review")).toBe(false);
+    expect(p.logged.some((l) => l.includes("an applied change couldn't be put back"))).toBe(true);
+    expect(p.edits.historyOf("pipe-1")).toEqual([{ token: applied.token, at: applied.at, lines: applied.lines, undoRefused: null }]);
+    p.wires.remove(loop);
+    expect(await p.edits.undoApply("pipe-1", applied.token)).toEqual({ undone: applied.token, left: [] });
+    expect(p.wires.get().book!.links[p.bc]).toMatchObject({ from: p.b.id, to: p.c.id });
+    expect(p.edits.historyOf("pipe-1")).toEqual([]);
+  });
+
+  it("refuses a draft whose pipeline changed since its check, or that its check finds blocked, changing nothing", async () => {
+    const p = await pipeline();
+    const ops = draft(p);
+    const checked = await p.edits.check(ops);
+    made(p.wires.add(p.c.id, p.a.id, "context"));
+    const bytes = p.bytes();
+    const count = p.m.planned().length;
+    expect(await p.edits.applyDraft("pipe-1", ops, checked.seen)).toEqual({ refused: CHANGED_SINCE, changed: true });
+    // a message waiting on Builder → Verifier now: putting a step in between would let it go
+    const w = p.wires.get().book!.links[p.ab];
+    p.landscape.editWires((book) => ({ book: { ...book, links: { ...book.links, [p.ab]: { ...w, pending: { id: "p1", body: "built it", at: Date.now(), flags: [] } } } } }));
+    const again = await p.edits.check(ops);
+    expect(again.health.problems).toContainEqual(expect.objectContaining({ check: "lost", blocks: true, fix: { kind: "sendFirst", wire: p.ab, label: "Send it first" } }));
+    const r = await p.edits.applyDraft("pipe-1", ops, again.seen);
+    expect(r).toMatchObject({ refused: expect.stringMatching(/^One thing to fix before Apply: The message waiting on Builder → Verifier would be lost/), health: again.health });
+    expect(p.m.planned()).toHaveLength(count);
+    expect(p.wires.get().book!.links[p.ab].pending?.body).toBe("built it");
+    expect(await p.edits.applyDraft("pipe-1", ops, undefined)).toEqual({ refused: "Check the draft first: Apply takes the fingerprint its check gave." });
+    expect(await p.edits.applyDraft("pipe-1", [], again.seen)).toEqual({ refused: "There's nothing to apply." });
+    await expect(p.edits.applyDraft("pipe-1", [{ kind: "explode" }], again.seen)).rejects.toThrow(/^Change 1: it isn't a change/);
+    await expect(p.edits.check([{ kind: "editStep", step: p.c.id, edit: { colour: "red" } }])).rejects.toThrow(/Change 1: A step has no "colour" to edit/);
+    await expect(p.edits.applyDraft("", ops, again.seen)).rejects.toThrow("Say which pipeline");
+    expect(p.bytes()).not.toBe(bytes); // only the pending written above
+  });
+
+  it("refuses a started step's repo change in a draft, at its check and at Apply", async () => {
+    const p = await pipeline();
+    const ops: DraftOp[] = [{ kind: "editStep", step: p.a.id, edit: { repoPath: p.repo } }];
+    const checked = await p.edits.check(ops);
+    expect(checked.health.problems).toEqual([{ check: "rules", op: 0, text: "“Builder” has started, so its spec can't change.", blocks: true, fix: { kind: "revert", op: 0, label: "Revert" } }]);
+    expect(await p.edits.applyDraft("pipe-1", ops, checked.seen)).toMatchObject({ refused: "One thing to fix before Apply: “Builder” has started, so its spec can't change." });
+    expect(p.m.list().find((s) => s.id === p.a.id)?.repoPath).toBeNull();
+  });
+
+  it("applies a health fix: a step it inserts with no repo takes its nearest neighbour's, as Use backoffice offers", async () => {
+    const p = await pipeline();
+    const ops: DraftOp[] = [{ kind: "insertStep", key: "new:sec", after: p.a.id, before: p.b.id, title: "Security review" }];
+    const first = await p.edits.check(ops);
+    const fix = first.health.problems.find((x) => x.fix?.kind === "setRepo" && x.fix.step === "new:sec")!.fix as DraftFix;
+    expect(fix).toEqual({ kind: "setRepo", step: "new:sec", repo: p.repo, worktree: true, label: `Use ${path.basename(p.repo)}` });
+    const fixed = withFix(ops, fix);
+    const checked = await p.edits.check(fixed);
+    expect(checked.health.problems.map((x) => x.text)).toEqual(["“Docs” has no repo, so it would start in your home folder."]);
+    await apply(p, fixed);
+    expect(p.m.planned().find((s) => s.title === "Security review")).toMatchObject({ repoPath: p.repo, planned: { worktree: true } });
+  });
+
+  it("runs one Apply or Undo at a time", async () => {
+    const p = await pipeline();
+    const ops = draft(p);
+    const { seen } = await p.edits.check(ops);
+    const first = p.edits.applyDraft("pipe-1", ops, seen);
+    expect(await p.edits.applyDraft("pipe-1", ops, seen)).toEqual({ refused: "Another Apply or Undo is under way: try again once it's done." });
+    expect(await first).toMatchObject({ applied: { undoRefused: null } });
   });
 });
 

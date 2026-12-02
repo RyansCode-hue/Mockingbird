@@ -1,6 +1,6 @@
 import { readJsonOrSetAside, writeFileAtomic } from "./fileOps";
 import { isObj } from "../shared/landscape";
-import { parseWireBook, WIRE_VERSION, type Wire } from "../shared/wires";
+import { readStoredWire as readWire, type Wire } from "../shared/wires";
 import type { SessionInfo } from "../shared/types";
 
 /** A wire and its id, as a forgotten session's wires were. */
@@ -87,13 +87,6 @@ export class WireUndo {
       else this.entries.set(key, entry);
     }
   }
-}
-
-/** A wire as the book reads one (shared/wires.ts' checks), or why it isn't one. */
-function readWire(raw: unknown): Wire | string {
-  const r = parseWireBook({ wv: WIRE_VERSION, links: { w: raw }, notes: {} });
-  if (r.status !== "ok") return r.problems[0]?.message ?? "it isn't a wire";
-  return r.book.links.w ?? r.problems[0]?.message ?? "it isn't a wire";
 }
 
 /** A stored entry, checked, or why it can't be used. */

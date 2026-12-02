@@ -274,6 +274,13 @@ export function storedWireBook(r: WireBookRead): unknown {
   return { ...r.kept.fields, wv: r.book.wv, links: { ...r.kept.links, ...r.book.links }, notes: { ...r.kept.notes, ...r.book.notes } };
 }
 
+/** A wire record kept outside the book (what an Undo puts back), checked as the book checks one, or why it isn't one. */
+export function readStoredWire(raw: unknown): Wire | string {
+  const r = parseWireBook({ wv: WIRE_VERSION, links: { w: raw }, notes: {} });
+  if (r.status !== "ok") return r.problems[0]?.message ?? "it isn't a wire";
+  return r.book.links.w ?? r.problems[0]?.message ?? "it isn't a wire";
+}
+
 /** The ends and type of a kept wire, where they can be read though the entry as a whole can't. */
 export type KeptWire = Pick<Wire, "from" | "to" | "type">;
 
