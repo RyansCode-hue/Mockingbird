@@ -15,7 +15,8 @@ import { usable, type ModelAction } from "./workspaceActions";
 /** How long a card waits after output arrives to read its line again: a spinner redraws many times a second. */
 export const CARD_LINE_MS = 500;
 
-const STATUS: Record<SessionInfo["status"], string> = { working: "Working", waiting: "Needs you", idle: "Idle", dead: "Exited" };
+/** A session's status as its card and its focus header name it. */
+export const STATUS_LABEL: Record<SessionInfo["status"], string> = { working: "Working", waiting: "Needs you", idle: "Idle", dead: "Exited" };
 
 export const kindLabel = (s: SessionInfo): string => (s.shell ? "Terminal" : AGENT_NAME[s.agent ?? "claude"]);
 
@@ -104,7 +105,7 @@ export function WorkspaceCard({ tile, name, meters, actions, more }: { tile: Til
         <div className="ls-card-body">
           <div className="ls-card-foot">
             <span className="chip ls-kind">{kindLabel(s)}</span>
-            <span className={`ls-card-status st-${s.status}`}>{STATUS[s.status]}</span>
+            <span className={`ls-card-status st-${s.status}`}>{STATUS_LABEL[s.status]}</span>
             <BadgeRow badges={badges} lead={isRemote(s) && s.room ? <span className="ls-card-owner">{s.room.ownerName}'s</span> : null} />
           </div>
           <div className="ls-card-text">

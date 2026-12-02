@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newWire, type Gate, type Wire, type WireType } from "../src/shared/wires";
-import { chainOf, noStepNote, stepNote, type Chain, type StepEnd } from "../src/renderer/pipelineChain";
+import { chainOf, loopRound, noStepNote, stepNote, type Chain, type StepEnd } from "../src/renderer/pipelineChain";
 
 // The pipeline strip's chain (W6): upstream as one chain, downstream the first branch with the others beside it, the
 // attached workspaces, and what each step says.
@@ -137,5 +137,19 @@ describe("stepNote", () => {
     expect(stepNote(c.here, "here")).toEqual({ text: "codex · working · you're here", tone: "here" });
     expect(stepNote(c.down[0], "down")).toEqual({ text: "changes ready · ↺ 2 of 3", tone: "ready" });
     expect(stepNote(c.down[1], "down")).toEqual({ text: "waits for approve", tone: "blocked", why: "needs approve" });
+  });
+
+  it("counts a loop's round as its step's note does: the one its ready changes would start, else the rounds used", () => {
+    const at = (gate: Gate, used: number) => {
+      const c = chain("builder", { ...links, w3: { ...links.w3, rounds: { limit: 3, used } } }, {}, (id) => (id === "w3" ? gate : gates[id]))!;
+      return loopRound(c.down[0]);
+    };
+    expect(at(gates.w3, 1)).toEqual({ at: 2, of: 3 });
+    expect(at(gates.w3, 3)).toEqual({ at: 3, of: 3 });
+    expect(at(idle, 2)).toEqual({ at: 2, of: 3 });
+    expect(at(idle, 0)).toBeNull();
+    // the steps with no loop back
+    const c = chain("builder", links, {}, (id) => gates[id])!;
+    expect([c.up[0], c.here, c.down[1]].map(loopRound)).toEqual([null, null, null]);
   });
 });

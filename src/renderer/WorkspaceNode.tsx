@@ -1,13 +1,13 @@
 import { useEffect } from "react";
 import type React from "react";
 import type { SessionInfo, SessionMeter } from "../shared/types";
-import { WORKSPACE_CHROME, WORKSPACE_FOOT, WORKSPACE_HEAD, type Size } from "../shared/landscape";
+import { FOCUS_FOOT, FOCUS_GUTTER, FOCUS_HEAD, FOCUS_PAD, WORKSPACE_CHROME, WORKSPACE_FOOT, WORKSPACE_HEAD, type Size } from "../shared/landscape";
 import { HANDLE_ROOM, type Tile } from "./landscapeModel";
 import { StatusDot } from "./StatusDot";
 import { titleOf } from "./appModel";
 import { BackIcon, CloseIcon, ExpandIcon, MoreIcon, PlusIcon } from "./Icons";
-import { WorkspaceCard, kindLabel } from "./WorkspaceCard";
-import { PaneChips, PaneRail, holdSize, usePaneGit, usePanePr, type PaneChipProps, type PaneRailProps } from "./TerminalPane";
+import { STATUS_LABEL, WorkspaceCard, kindLabel } from "./WorkspaceCard";
+import { OverlapChip, PaneChips, PaneRail, TicketChip, holdSize, usePaneGit, usePanePr, type PaneChipProps, type PaneRailProps } from "./TerminalPane";
 import { isRemote } from "./team/RoomLive";
 import { actionOf, usable, type ModelAction } from "./workspaceActions";
 import { DiffCell, askBadge } from "./cardBadges";
@@ -42,10 +42,12 @@ export interface WorkspaceChrome {
 /**
  * One workspace on the landscape (designs B and N): a header bar (status dot, title, agent, the pane's chips, ⋯) over
  * its live terminal, and a footer with the pane rail's cells. A stack shows its front member, with a tab for each. In
- * `focus` it fills the window and its header leads back, with browser-style tabs (a lone workspace is one tab): a × on
- * each, + after them; as a `placeholder` it keeps the workspace's place while it's in focus. Zoomed out it's C's
- * compact card. Whenever nothing attaches its terminal, the terminal is kept at the workspace's size (holdSize), so
- * attaching it again resizes nothing.
+ * `focus` it's a rounded pane filling the view (FOCUS_* in shared/landscape.ts) whose header leads back: its
+ * browser-style tabs on the title's line (a lone workspace is one tab, drawn as the title), a × on each and + after
+ * them, a meta line under them (agent · model · status · branch), and at the right its chips, the context meter, its
+ * ticket, overlaps, Finish step and ⋯; the pipeline strip (`strip`) sits under that header. As a `placeholder` it keeps
+ * the workspace's place while it's in focus. Zoomed out it's C's compact card. Whenever nothing attaches its terminal,
+ * the terminal is kept at the workspace's size (holdSize), so attaching it again resizes nothing.
  *
  * Its actions are its owner's model (workspaceActions.tsx): the chips open what they name through it, ⋯ opens its
  * menu (`onMore`), and right-click opens the same anywhere on it (Landscape.tsx).
@@ -74,12 +76,16 @@ export function WorkspaceNode({
   onFinish,
   body,
   modelChip,
+  strip,
 }: {
   tile: Tile;
   /** A stack's sub-group, shown before its tabs. */
   name: string | null;
   mode: NodeMode;
-  /** Its size at 100%: its placement's, or the window's in focus. */
+  /**
+   * Its size at 100%: its placement's. In focus, where the pane fills the view whatever this says, the size in
+   * colsRows's terms that holds the terminal it has room for (focusRoom).
+   */
   size: Size;
   selected: boolean;
   /** In the marquee's selection, which Make area… takes. */
@@ -118,6 +124,8 @@ export function WorkspaceNode({
   body: (s: SessionInfo, size: Size) => React.ReactNode;
   /** Its front session's model chip (PipelineEdit.tsx's ModelChip), beside its kind: a workspace in a pipeline's. */
   modelChip?: React.ReactNode;
+  /** In focus, the pipeline strip (PipelineStrip.tsx) under the header, exactly as tall as focusRoom was told. */
+  strip?: React.ReactNode;
 }) {
   const s = tile.front;
   const waiting = tile.members.some((m) => m.status === "waiting");
@@ -129,17 +137,17 @@ export function WorkspaceNode({
   const { pr, readPr } = usePanePr(drawn ? gitRoot : null, git?.branch);
   const pick = (key: string) => usable(actions, key)?.onPick;
   const finish = actionOf(actions, "finish");
-  const style: React.CSSProperties =
-    mode === "focus"
-      ? { width: size.w, height: size.h }
-      : mode === "card"
-        ? // drawn inset by --ci (a few px on screen, styles.css), so cards stand apart and clear of their area's edge
-          // zoomed out, where the gaps between placements are a pixel or two
-          { left: `calc(${tile.rect.x}px + var(--ci))`, top: `calc(${tile.rect.y}px + var(--ci))`, width: `calc(${size.w}px - 2 * var(--ci))`, height: `calc(${size.h}px - 2 * var(--ci))` }
-        : { left: tile.rect.x, top: tile.rect.y, width: size.w, height: size.h };
   const card = mode === "card";
   // in focus the tabs are a browser's: a × on each that can be closed here, and + after the last
   const focus = mode === "focus";
+  const style: React.CSSProperties = focus
+    ? { right: FOCUS_GUTTER }
+    : card
+      ? // drawn inset by --ci (a few px on screen, styles.css), so cards stand apart and clear of their area's edge
+        // zoomed out, where the gaps between placements are a pixel or two
+        { left: `calc(${tile.rect.x}px + var(--ci))`, top: `calc(${tile.rect.y}px + var(--ci))`, width: `calc(${size.w}px - 2 * var(--ci))`, height: `calc(${size.h}px - 2 * var(--ci))` }
+      : { left: tile.rect.x, top: tile.rect.y, width: size.w, height: size.h };
+  const rows = focus ? `${FOCUS_HEAD}px${strip ? " auto" : ""} minmax(0, 1fr) ${FOCUS_FOOT}px` : `${WORKSPACE_HEAD}px minmax(0, 1fr) ${WORKSPACE_FOOT}px`;
   const newTab = focus ? actionOf(actions, "newTab") : undefined;
   // A tablist holds only tabs. In focus, where each tab has its ×, the strip is a group holding the × buttons, and an
   // empty tablist owns its tabs by aria-owns.
@@ -200,10 +208,99 @@ export function WorkspaceNode({
       <MoreIcon />
     </button>
   );
+  /** A stack's tabs, or in focus a lone workspace's one tab; null for a lone workspace off focus, which shows its title. */
+  const tabStrip = tile.stack ? (
+    <span className="ls-tabs" role={stripRole} aria-label={stripLabel}>
+      {tablist}
+      {name && (
+        <span
+          className="ls-stack-name"
+          title={usable(actions, "renameStack") ? `${name} — double-click to rename the stack` : name}
+          onDoubleClick={(e) => {
+            const rename = pick("renameStack");
+            if (!rename) return;
+            e.stopPropagation();
+            rename();
+          }}
+        >
+          {name}
+        </span>
+      )}
+      {tile.members.map((m) => {
+        // a teammate's ask to type in a tab behind: the front one's is on its strip
+        const ask = m.id !== s.id ? askBadge(m) : null;
+        return withClose(
+          m,
+          <button
+            key={m.id}
+            id={tabId(m)}
+            role="tab"
+            aria-selected={m.id === s.id}
+            className={`ls-tab${m.id === s.id ? " on" : ""}${ask ? " ask" : ""}`}
+            data-sid={m.id}
+            title={ask ? `${titleOf(m)} — ${ask.text}: bring it to the front to answer, or answer in Needs you` : focus ? `${titleOf(m)} — drag it along the tabs to move it` : `${titleOf(m)} — drag it along the tabs to move it, or off the header to take it out of the stack`}
+            onClick={() => m.id !== s.id && onTab(tile, m.id)}
+          >
+            <StatusDot status={m.status} className="sm" />
+            <span className="t">{titleOf(m)}</span>
+          </button>
+        );
+      })}
+      {tile.closed?.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className="ls-tab closed"
+          data-closed={m.id}
+          title={`${titleOf(m)} — closed: its actions`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClosedTab?.(m, e.currentTarget);
+          }}
+        >
+          <span className="lg-dot" aria-hidden="true" />
+          <span className="t">{titleOf(m)}</span>
+        </button>
+      ))}
+    </span>
+  ) : focus ? (
+    <span className="ls-tabs" role={stripRole} aria-label={stripLabel}>
+      {tablist}
+      {withClose(
+        s,
+        // the only tab: nothing to switch to, so no Tab stop and no hand cursor; its × still takes the keyboard
+        <button type="button" id={tabId(s)} role="tab" aria-selected tabIndex={-1} className="ls-tab on lone" data-sid={s.id} title={titleOf(s)}>
+          <StatusDot status={s.status} className="sm" />
+          <span className="t">{titleOf(s)}</span>
+        </button>
+      )}
+    </span>
+  ) : null;
+  const chips = (apart: boolean) => (
+    <span className="ls-chips">
+      <PaneChips
+        {...chrome.chips}
+        session={s}
+        density="max"
+        git={git}
+        gitErr={null}
+        onOpenRun={pick("tool:run")}
+        onOpenChanges={pick("tool:changes")}
+        onTakeOver={pick("takeover") ? () => pick("takeover")?.() : undefined}
+        apart={apart}
+      />
+    </span>
+  );
+  const rail = drawn && s.status !== "dead" ? (
+    <PaneRail className="rail ls-foot" session={s} git={git} gitErr={gitErr} pr={pr} readPr={readPr} {...chrome.rail} onOpenChanges={pick("tool:changes")} onOpenFiles={pick("tool:files")} afterGit={<DiffCell s={s} area={tile.area} on={drawn} />} />
+  ) : (
+    <div className="rail ls-foot" />
+  );
+  const modelEffort = [s.model, s.effort].filter(Boolean).join(" · ");
   return (
     <div
       className={["ls-node", mode, tile.stack ? "stack" : "", selected ? "selected" : "", picked ? "picked" : "", handleShown ? "show-handle" : "", tile.hidden && mode !== "focus" ? "hidden" : "", waiting ? "st-waiting" : "", s.status === "dead" ? "st-dead" : "", isRemote(s) ? "remote" : ""].filter(Boolean).join(" ")}
-      style={card ? { ...style, ["--ls-inv" as string]: inv } : { ...style, gridTemplateRows: `${WORKSPACE_HEAD}px minmax(0, 1fr) ${WORKSPACE_FOOT}px` }}
+      style={card ? { ...style, ["--ls-inv" as string]: inv } : { ...style, gridTemplateRows: rows }}
       data-ws={tile.key}
       data-front={s.id}
       onPointerDown={(e) => {
@@ -214,114 +311,37 @@ export function WorkspaceNode({
     >
       {card ? (
         <WorkspaceCard key={gen} tile={tile} name={name} meters={meters} actions={actions} more={more} />
-      ) : (
+      ) : focus ? (
         <>
-          <div
-            className="ls-head"
-            title={mode === "focus" ? undefined : "double-click to focus · right-click for its actions"}
-            onDoubleClick={(e) => {
-              if ((e.target as Element).closest("button")) return;
-              if (mode !== "focus" && mode !== "placeholder") onFocus(tile, true);
-            }}
-          >
-            {mode === "focus" && onBack && (
+          <div className="ls-head ls-fhead">
+            {onBack && (
               <button className="ls-back" data-tip="Back to the landscape (⌘E, ⌘Esc, or Esc when you're not typing in the terminal)" onClick={onBack}>
                 <BackIcon />
               </button>
             )}
-            {tile.stack ? (
-              <span className="ls-tabs" role={stripRole} aria-label={stripLabel}>
-                {tablist}
-                {name && (
-                  <span
-                    className="ls-stack-name"
-                    title={usable(actions, "renameStack") ? `${name} — double-click to rename the stack` : name}
-                    onDoubleClick={(e) => {
-                      const rename = pick("renameStack");
-                      if (!rename) return;
-                      e.stopPropagation();
-                      rename();
-                    }}
-                  >
-                    {name}
+            <div className="ls-fh-id">
+              <div className="ls-fh-line">
+                {tabStrip}
+                {plus}
+              </div>
+              <div className="ls-fh-meta">
+                <span>{kindLabel(s)}</span>
+                {modelChip && <span className="ls-fh-model">{modelChip}</span>}
+                {modelEffort && <span title="model · effort for this session">{modelEffort}</span>}
+                <span>{STATUS_LABEL[s.status].toLowerCase()}</span>
+                {s.branch && (
+                  <span className="ls-fh-branch" title={s.branch}>
+                    {s.branch}
                   </span>
                 )}
-                {tile.members.map((m) => {
-                  // a teammate's ask to type in a tab behind: the front one's is on its strip
-                  const ask = m.id !== s.id ? askBadge(m) : null;
-                  return withClose(
-                    m,
-                    <button
-                      key={m.id}
-                      id={tabId(m)}
-                      role="tab"
-                      aria-selected={m.id === s.id}
-                      className={`ls-tab${m.id === s.id ? " on" : ""}${ask ? " ask" : ""}`}
-                      data-sid={m.id}
-                      title={ask ? `${titleOf(m)} — ${ask.text}: bring it to the front to answer, or answer in Needs you` : focus ? `${titleOf(m)} — drag it along the tabs to move it` : `${titleOf(m)} — drag it along the tabs to move it, or off the header to take it out of the stack`}
-                      onClick={() => m.id !== s.id && onTab(tile, m.id)}
-                    >
-                      <StatusDot status={m.status} className="sm" />
-                      <span className="t">{titleOf(m)}</span>
-                    </button>
-                  );
-                })}
-                {tile.closed?.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className="ls-tab closed"
-                    data-closed={m.id}
-                    title={`${titleOf(m)} — closed: its actions`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onClosedTab?.(m, e.currentTarget);
-                    }}
-                  >
-                    <span className="lg-dot" aria-hidden="true" />
-                    <span className="t">{titleOf(m)}</span>
-                  </button>
-                ))}
-              </span>
-            ) : focus ? (
-              <span className="ls-tabs" role={stripRole} aria-label={stripLabel}>
-                {tablist}
-                {withClose(
-                  s,
-                  // the only tab: nothing to switch to, so no Tab stop and no hand cursor; its × still takes the keyboard
-                  <button type="button" id={tabId(s)} role="tab" aria-selected tabIndex={-1} className="ls-tab on lone" data-sid={s.id} title={titleOf(s)}>
-                    <StatusDot status={s.status} className="sm" />
-                    <span className="t">{titleOf(s)}</span>
-                  </button>
-                )}
-              </span>
-            ) : (
-              <>
-                <StatusDot status={s.status} />
-                <span className="ls-title" title={titleOf(s)}>
-                  {titleOf(s)}
-                </span>
-              </>
-            )}
-            {plus}
-            <span className="chip ls-kind">{kindLabel(s)}</span>
-            {mode !== "placeholder" && modelChip}
-            {mode !== "placeholder" && (
-              <span className="ls-chips">
-                <PaneChips
-                  {...chrome.chips}
-                  session={s}
-                  density="max"
-                  git={git}
-                  gitErr={null}
-                  onOpenRun={pick("tool:run")}
-                  onOpenChanges={pick("tool:changes")}
-                  onTakeOver={pick("takeover") ? () => pick("takeover")?.() : undefined}
-                />
-              </span>
-            )}
+              </div>
+            </div>
             <span className="ls-spacer" />
-            {mode === "focus" && finish && (
+            {chips(true)}
+            {chrome.chips.contextChip}
+            <TicketChip session={s} />
+            <OverlapChip overlaps={chrome.chips.overlaps} onJump={chrome.chips.onJump} />
+            {finish && (
               // its step finished by you (W5, WireFinishStep.dc.html A): offered while it has a handoff or feedback wire out
               <button
                 type="button"
@@ -336,7 +356,37 @@ export function WorkspaceNode({
                 {finish.label}
               </button>
             )}
-            {mode !== "focus" && mode !== "placeholder" && (
+            {more}
+          </div>
+          {strip}
+          <div className="ls-term" style={{ padding: `0 ${FOCUS_PAD}px` }}>
+            {body(s, size)}
+          </div>
+          {rail}
+        </>
+      ) : (
+        <>
+          <div
+            className="ls-head"
+            title="double-click to focus · right-click for its actions"
+            onDoubleClick={(e) => {
+              if ((e.target as Element).closest("button")) return;
+              if (mode !== "placeholder") onFocus(tile, true);
+            }}
+          >
+            {tabStrip ?? (
+              <>
+                <StatusDot status={s.status} />
+                <span className="ls-title" title={titleOf(s)}>
+                  {titleOf(s)}
+                </span>
+              </>
+            )}
+            <span className="chip ls-kind">{kindLabel(s)}</span>
+            {mode !== "placeholder" && modelChip}
+            {mode !== "placeholder" && chips(false)}
+            <span className="ls-spacer" />
+            {mode !== "placeholder" && (
               <button className="ls-focus-btn" data-tip="Focus — fill the window (Enter or ⌘E)" aria-label="Focus" onClick={() => onFocus(tile)}>
                 <ExpandIcon />
               </button>
@@ -356,11 +406,7 @@ export function WorkspaceNode({
               body(s, size)
             )}
           </div>
-          {drawn && s.status !== "dead" ? (
-            <PaneRail className="rail ls-foot" session={s} git={git} gitErr={gitErr} pr={pr} readPr={readPr} {...chrome.rail} onOpenChanges={pick("tool:changes")} onOpenFiles={pick("tool:files")} afterGit={<DiffCell s={s} area={tile.area} on={drawn} />} />
-          ) : (
-            <div className="rail ls-foot" />
-          )}
+          {rail}
         </>
       )}
       {mode !== "focus" && mode !== "placeholder" && RESIZE_EDGES.map((e) => <div key={e} className={`ls-rz ${e}`} data-edge={e} aria-hidden="true" />)}

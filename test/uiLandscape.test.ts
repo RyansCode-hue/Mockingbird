@@ -28,7 +28,7 @@ interface Audit {
   escInTerminal: { stillFocused: boolean; wroteEsc: number };
   back: { left: boolean; sent: string[]; want: string; keyboard: boolean };
   cmdE: { entered: boolean; leftByEsc: boolean };
-  focusRemote: { id: string; entered: boolean; font: number | null; size: string; fontBefore: number | null; ownerSize: string; ownerRoom: string | null; left: boolean; sent: string[]; fontAfter: number | null };
+  focusRemote: { id: string; entered: boolean; font: number | null; size: string; filled: { fits: boolean; share: number } | null; fontBefore: number | null; ownerSize: string; ownerRoom: string | null; left: boolean; sent: string[]; fontAfter: number | null };
   stackTab: { front: string | null; left: boolean; sent: string[]; want: string[]; sizes: string[]; stackSize: string };
   cmdEAnywhere: { fromSidebar: string | null; fromTerminal: string | null; left: boolean };
   nearest: { selected: string | null; moved: boolean };
@@ -87,13 +87,15 @@ describe.skipIf(!local)("the landscape", () => {
     // ⌘E focuses, and Esc outside the terminal leaves
     expect(a.cmdE).toEqual({ entered: true, leftByEsc: true });
 
-    // a teammate's workspace in focus is scaled, at its owner's size, and nothing is resized
+    // a teammate's workspace in focus is scaled, at its owner's size, to fill its pane (within a font step and the
+    // cell's rounding), and nothing is resized
     const r = a.focusRemote;
     expect(r.id).toMatch(/^r~/);
     expect([r.entered, r.left]).toEqual([true, true]);
     expect(r.size).toBe(r.ownerRoom);
     expect(r.ownerSize).toBe(r.ownerRoom);
-    expect(r.font!).toBeGreaterThan(r.fontBefore!);
+    expect(r.filled?.fits).toBe(true);
+    expect(r.filled?.share).toBeGreaterThanOrEqual(0.9);
     expect(r.fontAfter).toBe(r.fontBefore);
     expect(r.sent).toEqual([]);
 

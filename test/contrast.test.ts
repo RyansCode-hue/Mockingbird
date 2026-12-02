@@ -38,12 +38,14 @@ export const contrast = (a: RGBA, b: RGBA) => {
 };
 
 // the surfaces text sits on: the plain ones, a selected row or tab, and a plain chip's fill
-const surfaces = ["--bg-app", "--bg-chrome", "--bg-sidebar", "--bg-pane", "--bg-pane-header", "--bg-pane-header-focus", "--bg-rail", "--bg-assist", "--bg-pane-waiting"];
+const surfaces = ["--bg-app", "--bg-chrome", "--bg-sidebar", "--bg-pane", "--bg-pane-header", "--bg-pane-header-focus", "--bg-rail", "--bg-assist", "--bg-pane-waiting", "--card"];
 const layered: [string, string][] = [
   ["--fill-selected", "--bg-sidebar"],
   ["--fill-selected", "--bg-chrome"],
   ["--fill-subtle", "--bg-pane-header"],
   ["--fill-subtle", "--bg-sidebar"],
+  ["--fill-subtle", "--bg-pane"], // a focused workspace's header chips and the pipeline strip's pills
+  ["--fill-waiting", "--bg-pane"], // its header while it waits on you
   ["--fill-blocked", "--bg-pane"], // a blocked work item's card, and the header's blocked filter when on
   ["--fill-blocked", "--bg-pane-header"], // the blocked note in a work item's detail
 ];
@@ -70,6 +72,8 @@ const filled: [string, string][] = [
 const glassUnder = ["--canvas", "--card"];
 const glassText = ["--text-1", "--text-2", "--text-3", "--text-4", "--amber-ink", "--amber-text", "--teal-text", "--red", "--git-add", "--m-0", "--m-1", "--m-2", "--m-3", "--m-4", "--m-5", "--area-red", "--area-green", "--area-brown", "--area-slate"];
 const litText = ["--text-1", "--text-2"];
+// a lit tab or step on a pane (a focused workspace's front tab, the pipeline strip's own step): its words on its fill
+const litOnPane: [string, string, string[]][] = [["--fill-2", "--bg-pane", ["--text-1", "--text-2", "--text-3"]]];
 function glassGrounds(color: (v: string) => RGBA): [string, RGBA, string[]][] {
   return glassUnder.flatMap((u) => {
     const tint = over(color("--glass-tint"), color(u));
@@ -102,6 +106,7 @@ function failures(t: Record<string, string>): string[] {
   for (const [fg, tint] of tinted) for (const g of chipGrounds) check(fg, `${tint} on ${g}`, over(color(tint), color(g)));
   for (const [fg, bg] of filled) check(fg, bg, color(bg));
   for (const [name, bg, fgs] of glassGrounds(color)) for (const fg of fgs) check(fg, name, bg);
+  for (const [fill, base, fgs] of litOnPane) for (const fg of fgs) check(fg, `${fill} on ${base}`, over(color(fill), color(base)));
   return bad;
 }
 

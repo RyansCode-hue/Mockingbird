@@ -246,6 +246,23 @@ export const WORKSPACE_FOOT = 24;
 /** What a workspace's frame takes around its terminal: side padding (w), and the header bar and the footer (h). */
 export const WORKSPACE_CHROME: Size = { w: 16, h: WORKSPACE_HEAD + WORKSPACE_FOOT };
 
+/**
+ * A workspace in focus is a rounded pane in the landscape's view, FOCUS_GUTTER clear of its right edge: a header
+ * (title and a meta line) FOCUS_HEAD tall, a footer FOCUS_FOOT, and its terminal FOCUS_PAD in from either side.
+ */
+export const FOCUS_GUTTER = 10;
+export const FOCUS_HEAD = 52;
+export const FOCUS_FOOT = 32;
+export const FOCUS_PAD = 14;
+
+/**
+ * The size that holds, in colsRows's terms (WORKSPACE_CHROME around it), exactly the terminal a workspace in focus has
+ * room for in a view of `view`, under a pipeline strip `strip` px tall.
+ */
+export function focusRoom(view: Size, strip: number): Size {
+  return { w: view.w - FOCUS_GUTTER - 2 * FOCUS_PAD + WORKSPACE_CHROME.w, h: view.h - strip - FOCUS_HEAD - FOCUS_FOOT + WORKSPACE_CHROME.h };
+}
+
 /** The terminal size a workspace of `w` × `h` holds. */
 export function colsRows(w: number, h: number, cellW: number, cellH: number, chrome: Size = WORKSPACE_CHROME): TermSize {
   // a hair of slack, so a size computed by sizeFor never loses a column to float error

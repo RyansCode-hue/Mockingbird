@@ -4,9 +4,9 @@
  * mouse are pressed for real (scripts/ui-preview.mjs's pageResult takes them from window.__mbKeys), so they go wherever
  * the browser sends them.
  *
- * Sizes: a workspace with no wires in focus (no strip, its pty the window's, and an arrow there says so), Builder with
- * wires (the strip's 64 px off its rows, both its neighbours in view), and the strip folded and opened again (one
- * sessionResize each, and the pref saved). Keys: ⌥→ typed in Builder's terminal is the terminal's; on focus's frame
+ * Sizes: a workspace with no wires in focus (no strip, its pty the pane's, and an arrow there says so), Builder with
+ * wires (the strip, under its header, off its rows, both its neighbours in view), and the strip folded and opened again
+ * (one sessionResize each, and the pref saved). Keys: ⌥→ typed in Builder's terminal is the terminal's; on focus's frame
  * given the keyboard by code it does nothing; once a press on the strip arms the frame, ⌥→ and ⌥← move along the chain
  * with the keyboard kept on the frame; ⌘⌥→ and ⌘⌥← from inside a terminal move and write nothing to it, nor from a field
  * elsewhere; held, ⌘⌥→ moves once. Clicks: one on a step just shown, or straight after a move, is let go; a double click
@@ -14,9 +14,9 @@
  * it on the frame. The +2 list: Docs, a stack's tab behind, brought to the front; Spike, closed, leaving focus for its
  * ghost. A click on a step goes there; nothing that way is said.
  */
-import { colsRows } from "../shared/landscape";
+import { colsRows, focusRoom } from "../shared/landscape";
 import { measuredCell } from "../renderer/cachedTerm";
-import { STRIP_FOLDED_PREF } from "../renderer/PipelineStrip";
+import { STRIP_FOLDED_H, STRIP_FOLDED_PREF, STRIP_H } from "../renderer/PipelineStrip";
 import { ANSWER_SETTLE_MS } from "../renderer/answerGuard";
 import { drive } from "./needsYouAudit";
 
@@ -82,7 +82,8 @@ export function runStripAudit(env: StripAuditEnv): void {
   const want = (id: string, strip: number) => {
     const c = term(id) && measuredCell(term(id)!);
     if (!c) return `${id} isn't measured`;
-    const t = colsRows(vp().clientWidth, vp().clientHeight - strip, c.w, c.h);
+    const room = focusRoom({ w: vp().clientWidth, h: vp().clientHeight }, strip);
+    const t = colsRows(room.w, room.h, c.w, c.h);
     return `${t.cols}×${t.rows}`;
   };
   /** Workspace `id` picked in the area tree (its area opened first), as a person would. */
@@ -154,12 +155,13 @@ export function runStripAudit(env: StripAuditEnv): void {
         out.noWiresKey = { keyboard: typingIn, focused: inFocus(), note: note(), wrote: writes("s1") - w1 };
         await leave();
 
-        // Builder, wired: the strip over it, its 64 px off the pty's rows, both its neighbours wholly in view
+        // Builder, wired: the strip under its header, its height off the pty's rows, both its neighbours wholly in view
         mark = env.calls.length;
         await focusOn(B);
         const strip = () => document.querySelector<HTMLElement>(".ls-strip");
-        const top = () => Math.round((frame()?.querySelector(".ls-node")?.getBoundingClientRect().top ?? 0) - vp().getBoundingClientRect().top);
-        out.wired = { focused: inFocus(), strip: strip()?.offsetHeight ?? null, nodeTop: top(), sent: resizes(B, mark).at(-1) ?? null, want: want(B, 64), keyboard: keyboard() };
+        // how far under the strip's foot the terminal starts: 0, nothing between them
+        const under = () => Math.round((frame()?.querySelector(".ls-term")?.getBoundingClientRect().top ?? 0) - (strip()?.getBoundingClientRect().bottom ?? 0));
+        out.wired = { focused: inFocus(), strip: strip()?.offsetHeight ?? null, termUnder: under(), sent: resizes(B, mark).at(-1) ?? null, want: want(B, STRIP_H), keyboard: keyboard() };
         out.steps = [...document.querySelectorAll<HTMLElement>(".ls-strip .ls-step")].map((el) => `${el.dataset.step}: ${el.querySelector(".ls-step-n")?.textContent}`);
         out.arrows = [...document.querySelectorAll<HTMLElement>(".ls-strip .ls-strip-arrow")].map((el) => `${el.dataset.wire}: ${[...el.classList].find((c) => c !== "ls-strip-arrow")}`);
         out.attached = [...document.querySelectorAll<HTMLElement>(".ls-strip .ls-attach")].map((el) => el.dataset.step);
@@ -177,11 +179,11 @@ export function runStripAudit(env: StripAuditEnv): void {
         mark = env.calls.length;
         await click(document.querySelector(".ls-strip-toggle"));
         await sleep(300);
-        out.fold = { strip: strip()?.offsetHeight ?? null, nodeTop: top(), sent: resizes(B, mark), want: want(B, 28), pref: pref() };
+        out.fold = { strip: strip()?.offsetHeight ?? null, termUnder: under(), sent: resizes(B, mark), want: want(B, STRIP_FOLDED_H), pref: pref() };
         mark = env.calls.length;
         await click(document.querySelector(".ls-strip-toggle"));
         await sleep(300);
-        out.unfold = { strip: strip()?.offsetHeight ?? null, sent: resizes(B, mark), want: want(B, 64), pref: pref() };
+        out.unfold = { strip: strip()?.offsetHeight ?? null, sent: resizes(B, mark), want: want(B, STRIP_H), pref: pref() };
 
         // ⌥→ typed in Builder's terminal is the terminal's
         w1 = writes(B);
