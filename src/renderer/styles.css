@@ -3358,11 +3358,6 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .lt-find .filter { flex: 1; min-width: 0; height: 32px; margin: 0; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 10px; background: var(--fill-subtle); font-size: 13px; }
 .lt-find .filter::placeholder { color: var(--text-3); }
 .lt-find .filter:focus { box-shadow: inset 0 0 0 1px var(--line-btn-hover); }
-.lt-hide {
-  flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: none;
-  font: 400 14px var(--ui); color: var(--text-3); cursor: pointer;
-}
-.lt-hide:hover { color: var(--text-1); background: var(--fill-subtle); }
 .sidebar .scroll.lt-list { padding: 0 8px 8px; gap: 1px; }
 .lt-h { padding: 4px 10px 6px; font: 600 11.5px var(--ui); color: var(--text-3); }
 .lt-area + .lt-area { margin-top: 1px; }

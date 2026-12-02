@@ -353,8 +353,9 @@ function App() {
   /**
    * What the side bar's slot holds in focus once it was changed there: the area tree, a tool docked beside the
    * workspace, the Assistant, or nothing; undefined, as the landscape has it (mb.side, mb.side.assistant). Focus's own,
-   * until focus ends, so the landscape's side bar is as it was; only hiding the tree (Sessions, ⌘\, ⇤) hides it on the
-   * landscape too, as it does from there, and the Assistant opened or closed in focus is so on the landscape too.
+   * until focus ends, so the landscape's side bar is as it was; only hiding the tree (Sessions, ⌘\, the fold button)
+   * hides it on the landscape too, as it does from there, and the Assistant opened or closed in focus is so on the
+   * landscape too.
    */
   const [focusSlot, setFocusSlot] = useState<"tree" | FocusTool | "assistant" | null | undefined>(undefined);
   const focusActs = useRef<FocusActs | null>(null);
@@ -4149,7 +4150,6 @@ function App() {
                 revealWorkspace(s.id, true);
               }}
               onStep={showStep}
-              onHide={hideTree}
               menuFor={sessionActions}
               stepMenu={(s) => menuOf(ghostActionsFor(s, undefined, { connect: connectFromRow(s) }))}
               areaMenu={(key) => (key === LOOSE_GROUP ? ((rows) => (rows.length ? menuOf(rows) : null))(looseGhostRows()) : areaMenu(key))}
