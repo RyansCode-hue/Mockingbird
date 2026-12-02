@@ -110,8 +110,9 @@ describe("the stylesheet", () => {
     expect(blur).toBeLessThanOrEqual(30);
   });
 
-  it("keeps amber for what's blocked on you: the template picker's automatic gate, its warnings and the tour are neutral", () => {
-    for (const s of [".tp-chip.amber", ".tp-line.amber", ".tp-line.amber button.link", ".tp-note.amber", ".ls-tour-card", ".ls-tour-ring", ".ls-tour-count", ".ls-tour-pips span.on"]) {
+  it("keeps amber for what's blocked on you: the template picker's automatic gate, its warnings, the tour and drag-and-drop cues are neutral", () => {
+    const drops = ['[data-drop="into"]', '.bcol[data-drop="before"]', '.bcol[data-drop="after"]', '.ins-card[data-drop="before"]', '.sess-item[data-drop="after"]', ".drag-label.ok"];
+    for (const s of [".tp-chip.amber", ".tp-line.amber", ".tp-line.amber button.link", ".tp-note.amber", ".ls-tour-card", ".ls-tour-ring", ".ls-tour-count", ".ls-tour-pips span.on", ...drops]) {
       const decls = declsOf(s).join(";");
       expect(decls, s).not.toBe("");
       expect(decls, s).not.toMatch(/--amber/);
