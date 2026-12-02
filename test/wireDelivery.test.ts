@@ -8,6 +8,7 @@ import { AUTOMATIC_HOPS, START_WAIT_MS, WireDelivery, type FrameWire, type Offer
 import { WireTools, type PendingsMade } from "../src/main/wireTools";
 import { WireService } from "../src/main/wires";
 import { outsideRoomSandbox } from "../src/shared/team/livePanes";
+import type { DeliveryEvent } from "../src/shared/pipelineRuns";
 import type { SessionInfo } from "../src/shared/types";
 import { gateOf, ROOM_LINE, WIRE_BODY_MAX, type FinishedStep, type FinishOutcome, type SendReply, type Wire, type WireReply, type WireVerdict } from "../src/shared/wires";
 import { askAs, startServer } from "./mcpClient";
@@ -126,6 +127,9 @@ function setup(o: Setup = {}) {
   const opts = { submit: true };
   const reopened: string[] = [];
   const stepsStarted: { id: string; from: string }[] = [];
+  /** What onDelivery was told, in order; `deliveryThrows` makes it throw after noting each. */
+  const deliveries: DeliveryEvent[] = [];
+  const deliveryFails = { throws: false };
   const d: WireDelivery = new WireDelivery({
     store,
     context: (book) => service.context(book),
@@ -150,6 +154,10 @@ function setup(o: Setup = {}) {
     takenOver: () => (sid, doing) => (takenOver[sid] ? `${takenOver[sid]} — take it back rather than ${doing}` : null),
     log,
     notify: (id, title, body) => void told.push({ id, title, body }),
+    onDelivery: (e) => {
+      deliveries.push(e);
+      if (deliveryFails.throws) throw new Error("the history is broken");
+    },
   });
   // W2's finishing, which plans and fills a finish and has delivery write it: the one way a pending lands
   const tools: WireTools = new WireTools({
@@ -216,7 +224,7 @@ function setup(o: Setup = {}) {
     probes.shift()!(on);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { dir, file, m, store, service, d, tools, finishing, made, rooms, takenOver, told, logged, opts, reopened, stepsStarted, pane, planned, ptyOf, idle, add, book, wireOf, gate, offer, onDisk, placeGhost, probes, roomStarts };
+  return { dir, file, m, store, service, d, tools, finishing, made, rooms, takenOver, told, logged, opts, reopened, stepsStarted, deliveries, deliveryFails, pane, planned, ptyOf, idle, add, book, wireOf, gate, offer, onDisk, placeGhost, probes, roomStarts };
 }
 
 const refusal = (r: WireReply | SendReply | { refused: string } | { offered: unknown }) => ("refused" in r ? r.refused : `not refused: ${JSON.stringify(r).slice(0, 200)}`);
@@ -798,6 +806,20 @@ describe("across a restart: nothing is sent as the app starts", () => {
     const disk = fs.readFileSync(t.file, "utf8");
     t.d.reconcile();
     expect(fs.readFileSync(t.file, "utf8")).toBe(disk);
+  });
+
+  it("tells a pipeline's history what it settled as failed or held, with the body; marking one sent tells it sent", () => {
+    const t = lastRun();
+    t.d.reconcile();
+    expect(t.deliveries.map((e) => [e.wire, e.state, e.body, e.automatic])).toEqual([
+      ["auto", "held", "from the last run", false],
+      ["queued", "failed", "from the last run", false],
+    ]);
+    expect(t.deliveries[1]).toMatchObject({ from: "queued-a", to: "queued-b", pending: "p1", why: expect.stringMatching(/never reached it/) });
+    t.d.reconcile();
+    expect(t.deliveries).toHaveLength(2);
+    expect(t.d.markSent("pasting", "p1")).not.toHaveProperty("refused");
+    expect(t.deliveries.at(-1)).toMatchObject({ wire: "pasting", pending: "p1", state: "sent", body: "from the last run", why: "Marked sent by you." });
   });
 
   it("what never reached its end goes again under its own id without counting another round", async () => {
@@ -1780,5 +1802,78 @@ describe("a handoff Lay out sent as its step's prompt (W17)", () => {
     expect(council).toContain("read the plan a Council discussion worked out and the user approved");
     expect(council).toMatch(/A Council has no ticket, so there are no stages, pull requests or PR-merged wires: wire your Coder to your Verifier with a handoff that goes when the Coder finishes \(when: "finished"\)/);
     expect(council).not.toMatch(/\bBA\b|Azure DevOps/);
+  });
+});
+
+describe("onDelivery: a pipeline's history hears each delivery, with its body", () => {
+  const seen = (t: { deliveries: DeliveryEvent[] }) => t.deliveries.map((e) => [e.state, e.body, e.automatic]);
+
+  it("a person's Send: queued, then sent, each with the body as it was sent", async () => {
+    const t = await ready();
+    await t.d.send(t.w, t.p, "the summary, as you left it");
+    vi.advanceTimersByTime(150);
+    expect(seen(t)).toEqual([
+      ["queued", "the summary, as you left it", false],
+      ["sent", "the summary, as you left it", false],
+    ]);
+    expect(t.deliveries[1]).toMatchObject({ wire: t.w, from: t.a.id, to: t.b.id, pending: t.p });
+    // the book lets the body go once it's sent; the history kept it
+    expect(t.wireOf(t.w).pending).toBeUndefined();
+  });
+
+  it("placed in a prompt with your unsent text", async () => {
+    const t = await ready();
+    t.m.write(t.b.id, "half a thought");
+    await t.d.send(t.w, t.p, "the summary");
+    vi.advanceTimersByTime(121_500);
+    expect(seen(t).map(([state]) => state)).toEqual(["queued", "placed"]);
+    expect(t.deliveries[1].why).toMatch(/unsent text/);
+  });
+
+  it("failed when its pane closed with it queued, and when its wire was removed with it queued: told once each", async () => {
+    const t = await ready();
+    t.m.statusFromHook({ paneId: t.b.id, status: "working" });
+    await t.d.send(t.w, t.p, "the summary");
+    t.m.kill(t.b.id, false);
+    expect(seen(t).map(([state]) => state)).toEqual(["queued", "failed"]);
+    expect(t.deliveries[1]).toMatchObject({ body: "the summary", why: "“Reviewer” was closed before this reached it" });
+
+    const u = await ready();
+    u.m.statusFromHook({ paneId: u.b.id, status: "working" });
+    await u.d.send(u.w, u.p, "the summary");
+    u.service.remove(u.w);
+    u.idle(u.b.id);
+    vi.advanceTimersByTime(150);
+    expect(seen(u).map(([state]) => state)).toEqual(["queued", "failed"]);
+    expect(u.deliveries[1]).toMatchObject({ body: "the summary", why: "Its wire was removed before it was pasted." });
+  });
+
+  it("an automatic gate's: sent by itself, or held saying why", async () => {
+    const t = setup();
+    const a = await t.pane("Step 0");
+    const b = await t.pane("Step 1");
+    t.idle(a.id);
+    t.idle(b.id);
+    const w = t.add(a.id, b.id, "handoff", { gate: "automatic" });
+    await t.offer(w, "done");
+    vi.advanceTimersByTime(150);
+    expect(seen(t)).toEqual([
+      ["queued", "done", true],
+      ["sent", "done", true],
+    ]);
+    const step = t.planned(a.id, "Tester");
+    const toStep = t.add(a.id, step.id, "handoff", { gate: "automatic" });
+    t.deliveries.length = 0;
+    await t.offer(toStep, "next");
+    expect(t.deliveries.filter((e) => e.wire === toStep)).toEqual([expect.objectContaining({ state: "held", body: "next", automatic: true, why: expect.stringMatching(/hasn't started/) })]);
+  });
+
+  it("one that throws is logged, and the delivery goes on as it would", async () => {
+    const t = await ready();
+    t.deliveryFails.throws = true;
+    await t.d.send(t.w, t.p, "the summary");
+    vi.advanceTimersByTime(150);
+    expect(t.wireOf(t.w).delivery).toMatchObject({ state: "sent" });
+    expect(t.logged.filter((l) => l.includes("its pipeline's history wasn't told"))).toHaveLength(2);
   });
 });

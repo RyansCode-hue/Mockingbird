@@ -4,6 +4,7 @@ import type { DraftShape, LayOutReply, LayOutRequest, TemplateBody, TemplateDraf
 import type { Plan, PlanLaidOut, PlanShownAt, PlanView } from "../shared/plans";
 import type { FinishOutcome, LatestMessage, SendReply, WireChange, WireReply, WireSettings, WireState, WireType, WireVerdict } from "../shared/wires";
 import { ASSISTANT_IPC, type AssistantCard, type AssistantRule, type AssistantStep, type AssistantView, type AssistantWindowAction } from "../shared/assistant";
+import { PIPELINES_IPC, type PipelineList, type PipelineRenamed, type PipelineView } from "../shared/pipelineApi";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 const api = {
@@ -492,6 +493,19 @@ const api = {
     const h = (_e: unknown, action: AssistantWindowAction) => cb(action);
     ipcRenderer.on(ASSISTANT_IPC.window, h);
     return () => ipcRenderer.removeListener(ASSISTANT_IPC.window, h);
+  },
+  // pipelines (main/pipelineIpc.ts): each pipeline the wires make, with its stored name and history (pipeline-runs.json)
+  /** Every pipeline, and what couldn't be read or saved: an empty list with problems is broken, not empty. */
+  pipelinesList: (): Promise<IpcResult<PipelineList>> => ipcRenderer.invoke(PIPELINES_IPC.list),
+  /** Pipeline `id`: its steps in order, its wires with what waits at each, and its handoffs and Activity, newest first. */
+  pipelinesGet: (id: string): Promise<IpcResult<PipelineView>> => ipcRenderer.invoke(PIPELINES_IPC.get, id),
+  /** Name pipeline `id`; "" puts back the name worked out from its steps. */
+  pipelinesRename: (id: string, name: string): Promise<IpcResult<PipelineRenamed>> => ipcRenderer.invoke(PIPELINES_IPC.rename, id, name),
+  /** The pipelines may have changed (their wires, sessions or history): list and get say how now. */
+  onPipelinesChanged: (cb: () => void) => {
+    const h = () => cb();
+    ipcRenderer.on(PIPELINES_IPC.changed, h);
+    return () => ipcRenderer.removeListener(PIPELINES_IPC.changed, h);
   },
   // team rooms: team chat
   teamChatView: (roomId: string) => ipcRenderer.invoke("teamChat:view", roomId),

@@ -38,6 +38,8 @@ import { WireService } from "./wires";
 import { PipelineEdits } from "./pipelineEdit";
 import { settingsOf, wiresInOrder, type WireState } from "../shared/wires";
 import { WireDelivery } from "./wireDelivery";
+import { PipelineRuns } from "./pipelineRuns";
+import { registerPipelineIpc } from "./pipelineIpc";
 import { areaKeyOf, LOOSE_GROUP, own } from "../shared/landscape";
 import { guardedOrigin, openPr, prCreateRefusal, prDescriptionPrompt, prError, prPreflight, summaryOf, type PrDeps } from "./pullRequests";
 import { askAgent, cleanReply } from "./headless";
@@ -178,10 +180,15 @@ const toWindow = (channel: string, ...args: unknown[]) => appWindow()?.webConten
 // the landscape (docs/landscape.md): where workspaces and areas sit. Its wires go to the window with what only main can
 // tell for drawing them (WireService.forWindows), once the service is there
 let wiresForWindows = <S extends WireState>(s: S): S => s;
+/** The wires changed: which pipelines there are may have (pipelineIpc's, once it's registered). */
+let pipelinesMoved = (): void => {};
 const landscape = new LandscapeStore({
   file: path.join(MB_DIR, "landscape.json"),
   emit: (change) => toWindow("landscape:changed", change),
-  emitWires: (change) => toWindow("wires:changed", wiresForWindows(change)),
+  emitWires: (change) => {
+    toWindow("wires:changed", wiresForWindows(change));
+    pipelinesMoved();
+  },
   log: logError,
   // every session this Mac launched is recorded as it starts, and a forgotten one's record goes
   sessionKnown: (id) => isRemotePaneId(id) || store.state.sessions.some((s) => s.id === id),
@@ -866,12 +873,21 @@ function upstreamOf(id: string): string | null {
  * `stageWhy` for whoever started it to say (Start now's window, a Send's reply, a lay-out's notes).
  */
 async function startStep(id: string, from?: string | null, ticketTitle?: string | null): Promise<StepStarted> {
-  const info = await sessions.startPlanned(id, from ?? upstreamOf(id));
+  // its record holds what it's told as it starts only until it starts: its pipeline's history keeps it
+  const prompt = sessions.planned().find((s) => s.id === id)?.planned?.prompt ?? null;
+  let info: SessionInfo;
+  try {
+    info = await sessions.startPlanned(id, from ?? upstreamOf(id));
+  } catch (err) {
+    pipelineRuns.startFailed(id, err instanceof Error ? err.message : String(err));
+    throw err;
+  }
   try {
     landscape.sessionReopened(info);
   } catch (err) {
     logError(`landscape: placing started step ${info.id}`, err);
   }
+  pipelineRuns.stepStarted(info.id, prompt);
   try {
     return { info: sessionOpened(info, info.ticketId, info.ticketTitle ?? ticketTitle), stageWhy: null };
   } catch (err) {
@@ -2069,12 +2085,34 @@ const delivery: WireDelivery = new WireDelivery({
   takenOver: () => (takeover ? (sid, doing) => takeover!.takenOverRefusal(sid, doing) : null),
   log: logError,
   notify: (id, title, body) => notifySession(id, title, body),
+  // every body sent along a wire is kept in its pipeline's history, as the book lets it go once it's sent
+  onDelivery: (e) => pipelineRuns.delivered(e),
 });
 handle("wires:send", (id, pending, body, opts) => delivery.send(id, pending, body, opts));
 handle("wires:sendAgain", (id, pending, body, opts) => delivery.sendAgain(id, pending, body, opts));
 handle("wires:markSent", (id, pending) => delivery.markSent(id, pending));
 handle("wires:moreRounds", (id) => delivery.moreRounds(id));
 handle("wires:resetRounds", (id) => delivery.resetRounds(id));
+
+// ---- pipelines as records: names and history beside the wires' membership (pipeline-runs.json); IPC in pipelineIpc.ts ----
+const pipelineRuns: PipelineRuns = new PipelineRuns({
+  file: path.join(MB_DIR, "pipeline-runs.json"),
+  // as the Assistant's pipeline tools read it: the landscape and sessions as the window lays them out, and the wire book
+  world: () => {
+    const st = assistantDeps.landscapeState();
+    if (st.problem) return { refused: `The landscape can't be read, so its pipelines can't be worked out: ${st.problem}` };
+    const w = landscape.wires();
+    if (!w.book) return { refused: `The wires can't be read, so pipelines can't be worked out: ${w.refused ?? "the wire book is unreadable"}` };
+    return { landscape: st.landscape, ...assistantDeps.layoutSessions(), book: w.book, context: wires.context(w.book) };
+  },
+  log: logError,
+  onChanged: () => pipelineIpc.changed(),
+});
+const pipelineIpc = registerPipelineIpc({ handle, toWindow, runs: pipelineRuns });
+pipelinesMoved = () => pipelineIpc.changed();
+sessions.watch(() => pipelineIpc.changed());
+// a step's process ending is kept in its pipeline's history, with its exit code
+sessions.onStatusChanged((info, before) => pipelineRuns.statusChanged(info, before));
 
 // ---- ticket pipeline: each ticket's stage, PRs, feedback and drafted comments ----
 const pipeline = new PipelineStore(path.join(MB_DIR, "pipeline.json"));

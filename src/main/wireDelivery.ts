@@ -7,6 +7,7 @@ import { filledFrom, titleAcross, usesSummary, type FinishFill, type MergeFill }
 import { isObj, own, put } from "../shared/landscape";
 import type { SessionInfo, StepStarted } from "../shared/types";
 import { outsideRoomSandbox } from "../shared/team/livePanes";
+import type { DeliveryEvent, DeliveryEventState } from "../shared/pipelineRuns";
 import {
   AUTOMATIC_HOPS,
   carriesWork,
@@ -94,6 +95,12 @@ export interface WireDeliveryOptions {
   log: (context: string, err: unknown) => void;
   /** Tell the user about session `sessionId`'s wire, under the notification settings. */
   notify: (sessionId: string, title: string, body: string) => void;
+  /**
+   * A pending's delivery reached queued, sent, placed, failed or held, with the body it carries then: what a pipeline's
+   * history keeps (PipelineRuns.delivered), as the book lets a sent body go. Told once the book says so, or, for what
+   * the other end's queue settled, as it happened; one that throws is logged and changes nothing here.
+   */
+  onDelivery?: (e: DeliveryEvent) => void;
   newId?: () => string;
 }
 
@@ -201,6 +208,16 @@ export class WireDelivery {
     return a;
   }
 
+  /** Tell onDelivery that wire `wireId`'s pending `pending` reached `state` carrying `body`. */
+  private told(wireId: string, w: Pick<Wire, "from" | "to">, pending: string, state: DeliveryEventState, body: string, automatic: boolean, why?: string): void {
+    if (!this.o.onDelivery) return;
+    try {
+      this.o.onDelivery({ wire: wireId, from: w.from, to: w.to, pending, state, body, automatic, ...(why ? { why } : {}), at: Date.now() });
+    } catch (err) {
+      this.o.log(`wires: ${wireId}'s ${pending} was ${state}, and its pipeline's history wasn't told`, err);
+    }
+  }
+
   /**
    * A step's finish (WireTools.planFinish's fill), written in one change: the source's note, the pendings its verdict
    * takes back (one on its way stays), and a new pending on each wire that readies, the plan worked out again inside
@@ -229,7 +246,7 @@ export class WireDelivery {
     const filled = new Map(f.fills.map((x) => [x.wire, x]));
     let steps: FinishedStep[] = [];
     let verdictWhy = "";
-    const recalled: string[] = [];
+    const recalled: { wire: string; w: Wire; pending: WirePending; why: string }[] = [];
     const r = this.o.store.editWires((book) => {
       // a feedback wire drawn or removed while the fill was made changes what the verdict has to be
       const due = verdictRefusal(me.id, v, book.links);
@@ -246,8 +263,9 @@ export class WireDelivery {
         const queued = (step.does === "holds" || step.does === "passes") && !!w.pending && w.delivery?.id === w.pending.id && w.delivery.state === "queued";
         if (queued) {
           const { pending: taken, ...rest } = w;
-          put(links, step.wire, { ...rest, delivery: { ...w.delivery!, state: "failed", at: Date.now(), why: `It was taken back before it was pasted: this step finished again with "${v}".` } });
-          recalled.push(step.wire);
+          const why = `It was taken back before it was pasted: this step finished again with "${v}".`;
+          put(links, step.wire, { ...rest, delivery: { ...w.delivery!, state: "failed", at: Date.now(), why } });
+          recalled.push({ wire: step.wire, w, pending: taken!, why });
           return { ...done, withdraws: taken!.id };
         }
         if (step.withdraws) {
@@ -269,7 +287,10 @@ export class WireDelivery {
       return { book: noted({ ...book, links }) };
     });
     if ("refused" in r) return { refused: verdictWhy ? `This workspace's wires changed while its step was being finished, so nothing was: ${verdictWhy}` : `Nothing was finished: ${r.refused}` };
-    for (const id of recalled) this.takeBack(id, `was taken back: ${me.id}'s step finished again with "${v}"`);
+    for (const x of recalled) {
+      this.takeBack(x.wire, `was taken back: ${me.id}'s step finished again with "${v}"`);
+      this.told(x.wire, x.w, x.pending.id, "failed", x.pending.body, !!x.w.delivery?.automatic, x.why);
+    }
     return { steps: this.gates(me, steps, how, prompt, "as this step finished"), redacted: f.redacted };
   }
 
@@ -369,16 +390,23 @@ export class WireDelivery {
   markSent(wireRaw: unknown, pendingRaw: unknown): WireReply {
     const wireId = String(wireRaw ?? "");
     const pendingId = String(pendingRaw ?? "");
-    return this.o.store.editWires((book) => {
+    let marked: { w: Wire; body: string } | null = null;
+    const r = this.o.store.editWires((book) => {
       const w = own(book.links, wireId);
       if (!w) return { refused: `There's no wire ${JSON.stringify(wireId)}.` };
       const taken = this.takenOverRefusal(w, "wires:markSent");
       if (taken) return { refused: taken };
       if (w.delivery?.id !== pendingId || w.delivery.state !== "unconfirmed") return { refused: "Only what may have reached the other end can be marked sent." };
       const next: Wire = { ...w, delivery: { ...w.delivery, state: "sent", at: Date.now(), why: "Marked sent by you." } };
-      if (next.pending?.id === pendingId) delete next.pending;
+      if (next.pending?.id === pendingId) {
+        marked = { w, body: next.pending.body };
+        delete next.pending;
+      }
       return { book: withWire(book, wireId, next) };
     });
+    const m = marked as { w: Wire; body: string } | null;
+    if (!("refused" in r) && m) this.told(wireId, m.w, pendingId, "sent", m.body, !!m.w.delivery?.automatic, "Marked sent by you.");
+    return r;
   }
 
   /**
@@ -425,7 +453,9 @@ export class WireDelivery {
    * queue unpasted, so an Undo puts back nothing on its way. One being pasted is past taking back: its receipt settles it.
    */
   withdraw(wireId: string, w: Wire): void {
-    if (w.delivery?.state === "queued") this.takeBack(wireId, "was queued when its wire was removed");
+    if (w.delivery?.state !== "queued") return;
+    this.takeBack(wireId, "was queued when its wire was removed");
+    if (w.pending?.id === w.delivery.id) this.told(wireId, w, w.pending.id, "failed", w.pending.body, !!w.delivery.automatic, "Its wire was removed before it was pasted.");
   }
 
   /** Wire `w` as Undo puts it back (WireService.restore): never still on its way, and never sent again by itself. */
@@ -473,6 +503,7 @@ export class WireDelivery {
     for (const { id, w, next } of plan) {
       const d = next.delivery!;
       this.o.log("wires", `${id}'s delivery ${d.id} is ${d.state}: ${d.why}`);
+      if ((d.state === "failed" || d.state === "held") && next.pending?.id === d.id) this.told(id, next, d.id, d.state, next.pending.body, !!d.automatic, d.why);
       const b = ctx.end(next.to);
       if (b && (d.state === "unconfirmed" || d.state === "failed")) this.o.notify(next.to, d.state === "failed" ? `Not sent to “${b.title}”` : `May have reached “${b.title}”`, d.why!);
       // what came to its automatic gate behind the one settled now
@@ -553,12 +584,16 @@ export class WireDelivery {
 
   /** An automatic gate didn't send pending `pendingId`: it waits for a person, and says why. */
   private hold(wireId: string, pendingId: string, why: string): void {
+    let held: Wire | null = null;
     const r = this.o.store.editWires((book) => {
       const w = own(book.links, wireId);
       if (!w || w.pending?.id !== pendingId || isSending(w)) return { book };
+      held = w;
       return { book: withWire(book, wireId, { ...w, delivery: { id: pendingId, state: "held", at: Date.now(), why } }) };
     });
+    const h = held as Wire | null;
     if ("refused" in r) this.o.log(`wires: ${wireId}'s automatic gate didn't send ${pendingId} (${why}), and that couldn't be written down`, new Error(r.refused));
+    else if (h?.pending) this.told(wireId, h, pendingId, "held", h.pending.body, true, why);
   }
 
   /** How stopped session `id` would be started: an exited pane resumed in place, a closed one reopened, a not-started step started. Null when it's running. */
@@ -619,6 +654,7 @@ export class WireDelivery {
       this.o.log(`wires: ${wireId} wasn't sent, as it couldn't be written ahead`, new Error(r.refused));
       return { refused: `Nothing was sent: ${r.refused}` };
     }
+    this.told(wireId, go, id, "queued", text, how.automatic);
     return go;
   }
 
@@ -764,6 +800,7 @@ export class WireDelivery {
         });
         if (!("refused" in r)) {
           if (!ruled) return true;
+          this.told(go.wireId, go, go.id, "failed", go.body, go.automatic, `It wasn't pasted, as the rules changed while it waited: ${ruled}`);
           this.o.log("wires", `${go.wireId}'s ${go.id} wasn't pasted into ${go.to}: ${ruled}`);
           this.o.notify(go.to, "Not sent along a wire", `It wasn't pasted, as the rules changed while it waited: ${ruled}`);
         } else if (why) this.o.log("wires", `${go.wireId}'s ${go.id} wasn't pasted into ${go.to}: ${why}`);
@@ -797,6 +834,8 @@ export class WireDelivery {
     });
     if (gone) this.o.log("wires", `${go.wireId}'s ${go.id} was ${outcome} after its wire was removed or settled`);
     else if ("refused" in r) this.o.log(`wires: ${go.wireId}'s ${go.id} was ${outcome}, and that couldn't be written down`, new Error(r.refused));
+    // what its end's queue did happened, whatever the book could keep of it
+    this.told(go.wireId, go, go.id, outcome, go.body, go.automatic, why);
     if (outcome !== "sent") {
       const b = this.o.sessions.list().find((s) => s.id === go.to);
       const name = b ? `“${b.ticketTitle ?? b.title}”` : "the other end";
@@ -821,13 +860,17 @@ export class WireDelivery {
   /** A send written ahead that never reached its end's queue: failed, saying why, so it's ready to send again. */
   private fail(go: Go, why: string): SendReply {
     this.landed(go);
+    let ended = false;
     const r = this.o.store.editWires((book) => {
       const w = own(book.links, go.wireId);
       if (!ours(w, go) || w.delivery.state !== "queued") return { book };
+      ended = true;
       return { book: withWire(book, go.wireId, { ...w, delivery: deliveryOf(go, "failed", why) }) };
     });
     if ("refused" in r) this.o.log(`wires: ${go.wireId}'s ${go.id} failed (${why}), and that couldn't be written down`, new Error(r.refused));
     else this.o.log("wires", `${go.wireId}'s ${go.id} wasn't sent: ${why}`);
+    // nothing was sent; one settled meanwhile was told as it was settled
+    if (ended || "refused" in r) this.told(go.wireId, go, go.id, "failed", go.body, go.automatic, why);
     this.o.notify(go.to, "Not sent along a wire", why);
     this.next(go.wireId);
     // what this send started stays started, its stage's trouble said with the refusal

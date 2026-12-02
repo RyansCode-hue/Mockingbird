@@ -49,6 +49,7 @@ import { runFirstRunAudit } from "./firstRunAudit";
 import { armFocus } from "../renderer/keyArm";
 import { runSwitchAudit } from "./switchAudit";
 import { assistantApi, openAssistantTab } from "./assistantStub";
+import { pipelinesApi } from "./pipelinesStub";
 import { kickoffAsTicket, LAY_OUT_MAX, layOutPlan, parseTemplateBody, readTemplates, roomAsked, runsPerTicket, startsAtOrchestrator, ticketedLayOutPlan, ticketLine, ticketsLine, wireSettingsOf, withTicket, type DraftShape, type LayOutReply, type LayOutRequest, type TemplateBody, type TemplateDraft, type TemplateStep, type TemplateWire } from "../shared/pipelineTemplates";
 import { checkPlan, ME as PLAN_ME, orchestratorKickoff, readShownPlan, type Plan, type PlanContext, type PlanLaidOut, type PlanView } from "../shared/plans";
 import { asOrchestrated } from "../shared/pipelineEdit";
@@ -3088,6 +3089,8 @@ const api: Record<string, (...a: any[]) => any> = {
   teamPaneResync: async (id: string) => emit("onSessionData", id, `\x1bc${buffers[id] ?? ""}`),
   // the app Assistant (assistantStub.ts)
   ...assistantApi(emit, new URLSearchParams(location.search)),
+  // pipelines as records (pipelinesStub.ts)
+  ...pipelinesApi(emit, new URLSearchParams(location.search)),
 };
 
 w.mb = new Proxy(api, {

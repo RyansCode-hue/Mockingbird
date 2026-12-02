@@ -1,6 +1,7 @@
 import { closeWarningLines } from "../../../shared/closing";
 import type { LandscapePatch } from "../../../shared/landscape";
-import { forgetPatch, pipelineStages, pipelineStageTiles, resolveLayout, undoOf, withoutGone, type Tile } from "../../../shared/landscapeModel";
+import { forgetPatch, pipelineStages, pipelineStageTiles, undoOf, type Tile } from "../../../shared/landscapeModel";
+import { drawnLayout } from "../../../shared/pipelineRuns";
 import { insertDefaults, pipelineTemplateOf } from "../../../shared/pipelineEdit";
 import { BUILT_IN_ID, TEMPLATE_MAX, type PipelineTemplate, type TemplateBody } from "../../../shared/pipelineTemplates";
 import { ME, type PlanView } from "../../../shared/plans";
@@ -189,13 +190,7 @@ export function pipelineTools(d: Deps): AssistantTool[] {
   // ---- reading ----
 
   /** The layout as the window draws it, collapsed areas opened for reading: what a pipeline's stages are read from. */
-  const drawn = () => {
-    const st = d.landscapeState();
-    const { shown, closed: ghosts, known } = d.layoutSessions();
-    const layout = resolveLayout(withoutGone(st.landscape, known), shown, undefined, [], null, ghosts);
-    const open = (t: Tile): Tile => ({ ...t, hidden: false });
-    return { tiles: layout.tiles.map(open), ghosts: layout.ghosts.map(open) };
-  };
+  const drawn = () => drawnLayout(d.landscapeState().landscape, d.layoutSessions());
   const stepOf = (s: SessionInfo, ghost: boolean, tile: Tile, full: boolean) => {
     const remote = !!s.room?.remote;
     const state = s.planned ? "not started" : ghost || tile.closed?.includes(s) ? "closed" : s.status === "dead" ? "exited" : s.status;
