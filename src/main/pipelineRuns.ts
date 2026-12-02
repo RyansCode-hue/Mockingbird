@@ -19,12 +19,18 @@ import {
   withLiveRefs,
   type DeliveryEvent,
   type PipelineMatch,
+  type PipelineOrigin,
   type PipelineRecord,
+  type PipelineRun,
   type PipelineWorldView,
+  type Recovery,
+  type RunOptions,
+  type RunStall,
 } from "../shared/pipelineRuns";
-import { PIPELINE_NAME_MAX, type PipelineList, type PipelineRenamed, type PipelineView } from "../shared/pipelineApi";
+import { readAppliedEdit, type AppliedEdit, type AppliedHistory } from "../shared/pipelineDraft";
+import { PIPELINE_NAME_MAX, type PipelineList, type PipelineRenamed, type PipelineSummary, type PipelineView, type RunReply } from "../shared/pipelineApi";
 import type { SessionInfo, SessionStatus } from "../shared/types";
-import type { GateContext, WireBook } from "../shared/wires";
+import type { GateContext, RunGrant, Wire, WireBook } from "../shared/wires";
 
 /**
  * What pipelines are worked out from, as main has it now: the landscape and every session as the window lays them out
@@ -123,6 +129,30 @@ export class PipelineRuns {
     this.records = r.pipelines;
     this.kept = r.kept;
     for (const p of r.problems) this.readProblem(p);
+    this.pauseAfterRestart();
+  }
+
+  /**
+   * A run going when Mockingbird last quit comes back paused, saying it stopped for you, and never resumes by itself:
+   * what it would send next is for a person to look at first. Written at once, before anything can ask for a grant.
+   */
+  private pauseAfterRestart(): void {
+    const at = this.now();
+    let paused = 0;
+    for (const [id, r] of Object.entries(this.records)) {
+      if (r.run?.state !== "running") continue;
+      const why = "Mockingbird quit while it ran, so it's paused: it carries on once you resume it";
+      put(this.records, id, withActivity({ ...r, run: { ...r.run, state: "paused", stalled: { why } } }, { kind: "run", at, did: "restarted", why }));
+      paused++;
+    }
+    if (!paused || this.blocked) return;
+    try {
+      writeFileAtomic(this.o.file, JSON.stringify(storedPipelineRuns(this.records, this.kept)), 0o600);
+    } catch (err) {
+      // paused in memory all the same, so nothing it covers sends by itself this run
+      this.writeProblem = `Unattended runs paused as Mockingbird started couldn't be saved to ${this.o.file} (${message(err)}).`;
+      this.o.log("pipelines: saving runs paused at startup", err);
+    }
   }
 
   private readProblem(why: string): void {
@@ -322,4 +352,224 @@ export class PipelineRuns {
     if (info.status !== "dead" || before === "dead") return;
     this.note([info.id], `${info.ticketTitle ?? info.title}'s exit`, (record, title) => withActivity(record, { kind: "exited", at: this.now(), step: info.id, title: title(info.id), code: info.exitCode ?? null }));
   }
+
+  /** Where pipeline `ofSession`'s steps came from, said as they're laid out (a plan's, a template's), with its ticket. */
+  recordOrigin(ofSession: string, origin: PipelineOrigin, ticket: string | null): void {
+    this.note([ofSession], `Where ${ofSession}'s pipeline came from`, (record) => ({ ...record, origin, ...(ticket ? { ticket } : {}) }));
+  }
+
+  /** A person recovered step `step` (Retry, Re-run, Skip, Replace, Run again), kept in its pipeline's Activity. */
+  recovered(step: string, did: Recovery, more: { as?: string; ticket?: string } = {}): void {
+    this.note([more.as ?? step, step], `Step ${step}'s ${did}`, (record, title) => withActivity(record, { kind: "recovered", at: this.now(), step, title: title(step), did, ...more }));
+  }
+
+  // ---- unattended runs ------------------------------------------------------------------------
+
+  /**
+   * The run covering wire `w` (GateContext.runGrant): the one going, paused or stalled whose pipeline's steps, as last
+   * seen, hold either end. Read from memory alone, as it's asked for every gate; `refresh` brings the steps up to date.
+   */
+  grant(w: Pick<Wire, "from" | "to">): RunGrant | null {
+    for (const [id, r] of Object.entries(this.records)) {
+      if (!r.run || r.run.state === "stopped" || r.mergedInto) continue;
+      if (!r.members.includes(w.from) && !r.members.includes(w.to)) continue;
+      return { pipeline: id, holds: holdsOf(r.run), startNotStarted: r.run.startNotStarted };
+    }
+    return null;
+  }
+
+  /** The pipeline whose run covers session `id`, with that run: going, paused or stalled. Null with none. */
+  runOf(id: string): { pipeline: string; run: PipelineRun } | null {
+    for (const [pid, r] of Object.entries(this.records)) if (r.run && r.run.state !== "stopped" && !r.mergedInto && r.members.includes(id)) return { pipeline: pid, run: r.run };
+    return null;
+  }
+
+  /** Bring the records' steps up to date with the wires, while any run is going: grant goes by them. Nothing is written. */
+  refresh(): void {
+    if (!Object.values(this.records).some((r) => r.run && r.run.state !== "stopped")) return;
+    const r = this.read();
+    if ("refused" in r) this.o.log("pipelines: a run's steps couldn't be brought up to date", new Error(r.refused));
+  }
+
+  /** Pipeline `id`'s steps and wires now, for the runner: its match, and the world it was worked out against. */
+  pipeline(idRaw: unknown): { id: string; view: PipelineView; steps: string[]; context: GateContext; book: WireBook; known: readonly SessionInfo[] } {
+    const r = this.readOrThrow();
+    const m = this.find(r, String(idRaw ?? ""));
+    return { id: m.id, view: pipelineView(m, r.view), steps: m.derived.steps.map((s) => s.id), context: r.world.context, book: r.world.book, known: r.world.known };
+  }
+
+  /**
+   * Turn Run unattended on for pipeline `idRaw` with `o`: a run going already starts afresh with these, its count from
+   * none. Refused in a team room's area (automatic gates are off there, and the room's teammates don't get its wires),
+   * and when it can't be saved, as every send it makes is counted in this file first.
+   */
+  startRun(idRaw: unknown, o: Required<RunOptions>): RunReply {
+    return this.changeRun(idRaw, "turned on", (record, m, r) => {
+      const room = m.derived.steps.map((s) => r.world.context.end(s.id)).find((e) => e?.room);
+      if (room) throw new Error("This pipeline is in a team room's area, where automatic gates are off and its wires aren't shared with your teammates, so it can't run unattended.");
+      const run: PipelineRun = { state: "running", budget: o.budget, used: 0, startNotStarted: o.startNotStarted, stops: o.stops };
+      return withActivity({ ...record, run }, { kind: "run", at: this.now(), did: "started", budget: o.budget });
+    }, true);
+  }
+
+  /** Pause pipeline `idRaw`'s run: nothing in it sends by itself until it's resumed; a person's Send still works. */
+  pauseRun(idRaw: unknown): RunReply {
+    return this.changeRun(idRaw, "paused", (record) => {
+      const run = record.run;
+      if (!run || run.state === "stopped") throw new Error("It isn't running unattended.");
+      if (run.state === "paused") return record;
+      return withActivity({ ...record, run: { ...run, state: "paused" } }, { kind: "run", at: this.now(), did: "paused" });
+    });
+  }
+
+  /** Resume pipeline `idRaw`'s paused or stalled run. Refused once its budget is spent, or in a team room's area. */
+  resumeRun(idRaw: unknown): RunReply {
+    return this.changeRun(idRaw, "resumed", (record, m, r) => {
+      const run = record.run;
+      if (!run || run.state === "stopped") throw new Error("It isn't running unattended: turn Run unattended on.");
+      if (run.state === "running") return record;
+      if (run.used >= run.budget) throw new Error(`Its budget of ${run.budget} sends is spent: turn Run unattended on again with a new budget.`);
+      if (m.derived.steps.some((s) => r.world.context.end(s.id)?.room)) throw new Error("This pipeline is in a team room's area now, where automatic gates are off, so its run can't go on.");
+      const { stalled: _was, ...rest } = run;
+      return withActivity({ ...record, run: { ...rest, state: "running" } }, { kind: "run", at: this.now(), did: "resumed" });
+    }, true);
+  }
+
+  /** A person recovered step `step` and pipeline `idRaw`'s run stays stopped, for `why`: kept in its Activity for the view to say. */
+  notResumed(idRaw: unknown, step: string, why: string): RunReply {
+    return this.changeRun(idRaw, "kept", (record) => withActivity(record, { kind: "run", at: this.now(), did: "notResumed", why, step }));
+  }
+
+  /** Turn pipeline `idRaw`'s run off: its count stays to be read, and nothing sends by itself. */
+  stopRun(idRaw: unknown): RunReply {
+    return this.changeRun(idRaw, "turned off", (record) => {
+      const run = record.run;
+      if (!run || run.state === "stopped") return record;
+      const { stalled: _was, ...rest } = run;
+      return withActivity({ ...record, run: { ...rest, state: "stopped" } }, { kind: "run", at: this.now(), did: "stopped" });
+    });
+  }
+
+  /**
+   * Pipeline `idRaw`'s record as `change` makes it, saved. `mustSave`: a run that couldn't be saved isn't changed at all
+   * (one turned on or resumed counts every send in this file first, so it couldn't send); otherwise the change holds
+   * until Mockingbird quits, and the reply says so.
+   */
+  private changeRun(idRaw: unknown, what: string, change: (record: PipelineRecord, m: PipelineMatch, r: Read) => PipelineRecord, mustSave = false): RunReply {
+    const r = this.readOrThrow();
+    const m = this.find(r, String(idRaw ?? ""));
+    const before = own(this.records, m.id);
+    const record = this.recordFor(m, r);
+    const next = change(record, m, r);
+    if (next === record && before) return { summary: this.summaryOf(m, r), unsaved: null };
+    put(this.records, m.id, cappedRecord(next));
+    const unsaved = this.save(this.live(r));
+    if (unsaved && mustSave) {
+      if (before) put(this.records, m.id, before);
+      else delete this.records[m.id];
+      throw new Error(`Its unattended run wasn't ${what}: ${unsaved}`);
+    }
+    return { summary: this.summaryOf(m, r), unsaved };
+  }
+
+  private summaryOf(m: PipelineMatch, r: Read): PipelineSummary {
+    return pipelineView({ ...m, record: own(this.records, m.id) ?? m.record }, r.view).summary;
+  }
+
+  /**
+   * Count one send of pipeline `pipeline`'s run, written here before the send is written to the wire book: null when it
+   * may go; else why it waits (the run isn't going, its budget is spent, or the count couldn't be saved), with the stop
+   * rule that is. A crash between the two writes counts a send that never went, which only stops the run sooner.
+   */
+  spend(pipeline: string): { refused: string; rule?: "budget" | "sends" } | null {
+    const r = own(this.records, pipeline);
+    const run = r?.run;
+    if (!r || !run) return { refused: "Its unattended run is gone", rule: "sends" };
+    if (run.state !== "running") return { refused: holdsOf(run) ?? "Its unattended run isn't going" };
+    if (run.used >= run.budget) return { refused: `Its unattended run has used its budget of ${run.budget} sends`, rule: "budget" };
+    put(this.records, pipeline, { ...r, run: { ...run, used: run.used + 1 } });
+    const why = this.save(new Set(Object.keys(this.records)));
+    if (!why) return null;
+    put(this.records, pipeline, r);
+    return { refused: `Its unattended run couldn't count this send (${why.replace(/\.$/, "")})`, rule: "sends" };
+  }
+
+  /**
+   * Stop pipeline `pipeline`'s run for a person, saying why: only one going, and only by a rule it stops at (none: what
+   * always stops it; the budget always does). The first stop stands until it's resumed. Answers whether it stopped.
+   */
+  stall(pipeline: string, s: RunStall): boolean {
+    const r = own(this.records, pipeline);
+    const run = r?.run;
+    if (!r || run?.state !== "running") return false;
+    if (s.rule && s.rule !== "budget" && !run.stops.includes(s.rule)) return false;
+    const next = withActivity({ ...r, run: { ...run, state: "stalled", stalled: s } }, { kind: "run", at: this.now(), did: "stalled", why: s.why, ...(s.step ? { step: s.step } : {}) });
+    put(this.records, pipeline, cappedRecord(next));
+    // stalled in memory whether or not it's saved: nothing sends by itself meanwhile, and a failed save is in list's problems
+    this.save(new Set(Object.keys(this.records)));
+    return true;
+  }
+
+  /**
+   * Session `step` was answered: a run stalled because it asked something carries on by itself, within its budget.
+   * Answers the pipeline that did, or null.
+   */
+  answered(step: string): string | null {
+    const found = Object.entries(this.records).find(([, r]) => r.run?.state === "stalled" && r.run.stalled?.rule === "asks" && r.run.stalled.step === step && !r.mergedInto);
+    if (!found) return null;
+    const [pipeline, r] = found;
+    const { stalled: _was, ...run } = r.run!;
+    put(this.records, pipeline, cappedRecord(withActivity({ ...r, run: { ...run, state: "running" } }, { kind: "run", at: this.now(), did: "carried", step })));
+    this.save(new Set(Object.keys(this.records)));
+    return pipeline;
+  }
+
+  // ---- applied edits' History (S3's AppliedHistory, kept in applied[]) -----------------------
+
+  /** Pipeline edits' History kept in each record's applied[], the newest `max` of each; each change saved as it's made. */
+  appliedHistory(max: number): AppliedHistory {
+    const located = (pipeline: string): { m: PipelineMatch; r: Read } => {
+      const r = this.readOrThrow();
+      return { m: this.find(r, pipeline), r };
+    };
+    const entries = (record: PipelineRecord | undefined, id: string): AppliedEdit[] =>
+      (record?.applied ?? []).flatMap((raw) => {
+        const e = readAppliedEdit(raw);
+        if (typeof e !== "string") return [e];
+        this.readProblem(`An applied edit kept for pipeline ${JSON.stringify(id)} can't be read (${e}), so it can't be undone from History.`);
+        return [];
+      });
+    return {
+      append: (pipeline, entry) => {
+        const { m, r } = located(pipeline);
+        const record = this.recordFor(m, r);
+        const applied = [...record.applied.filter((e) => e.token !== entry.token), entry as unknown as PipelineRecord["applied"][number]].slice(-max);
+        put(this.records, m.id, { ...record, applied });
+        const why = this.save(this.live(r));
+        if (why) throw new Error(why);
+      },
+      list: (pipeline) => {
+        const { m } = located(pipeline);
+        return entries(own(this.records, m.id), m.id).reverse();
+      },
+      take: (pipeline, token) => {
+        const { m, r } = located(pipeline);
+        const record = own(this.records, m.id);
+        const at = record?.applied.findIndex((e) => e.token === token) ?? -1;
+        if (!record || at < 0) return undefined;
+        const taken = readAppliedEdit(record.applied[at]);
+        put(this.records, m.id, { ...record, applied: record.applied.filter((_e, i) => i !== at) });
+        this.save(this.live(r));
+        return typeof taken === "string" ? undefined : taken;
+      },
+    };
+  }
+}
+
+/** Why run `run` holds what would send by itself, or null while it's going. */
+function holdsOf(run: PipelineRun): string | null {
+  if (run.state === "running") return null;
+  if (run.state === "paused") return "Its pipeline's unattended run is paused";
+  if (run.state === "stalled") return "Its pipeline's unattended run has stopped for you";
+  return null;
 }

@@ -92,6 +92,39 @@ export function insertSpec(req: { agent?: AgentKind | null; model?: string | nul
 /** Whether session `s` works in a worktree of its own: a not-started step as its spec says, else its folder isn't its repo's checkout. */
 export const worksInWorktree = (s: Pick<SessionInfo, "planned" | "repoPath" | "cwd">): boolean => (s.planned ? s.planned.worktree : !!s.repoPath && s.cwd !== s.repoPath);
 
+/** Where a not-started step starts: its repo (null: none, so its home folder) and whether it works in a worktree of it. */
+export interface StepPlace {
+  repoPath: string | null;
+  worktree: boolean;
+}
+
+/**
+ * Where not-started step `rec` starts once `edit` is made, or null when the edit leaves its repo and worktree alone: its
+ * repo kept unless one is named (`expand` reading a typed path), and a worktree kept only while it has a repo. Throws
+ * for a step working in another session's folder, or a worktree with no repo. Main checks the disk and its room's
+ * folders besides; the UI preview has neither.
+ */
+export function stepPlaceOf(rec: Pick<SessionInfo, "title" | "ticketTitle" | "repoPath" | "planned">, edit: Pick<StepEdit, "repoPath" | "worktree">, expand: (p: string) => string = (p) => p): StepPlace | null {
+  if (edit.repoPath === undefined && edit.worktree === undefined) return null;
+  if (rec.planned?.sharesWith) throw new Error(`“${rec.ticketTitle ?? rec.title}” works in another session's folder, so its repo is that one's: it can't be given one of its own`);
+  const asked = edit.repoPath?.trim();
+  const repoPath = edit.repoPath !== undefined ? (asked ? expand(asked) : null) : rec.repoPath;
+  const worktree = edit.worktree !== undefined ? edit.worktree : !!repoPath && !!rec.planned?.worktree;
+  if (worktree && !repoPath) throw new Error("A worktree needs a repo");
+  return { repoPath, worktree };
+}
+
+/**
+ * Not-started step `rec` moved to `place`: its folder (`home` with no repo), kind and worktree. The branch it's cut from
+ * belongs to its old repo, and its ticket branch to a worktree, so each goes when they do.
+ */
+export function placedStep(rec: SessionInfo, place: StepPlace, home: string): SessionInfo {
+  const planned = { ...rec.planned!, worktree: place.worktree };
+  if (place.repoPath !== rec.repoPath) delete planned.base;
+  if (!place.worktree) delete planned.ticketBranch;
+  return { ...rec, repoPath: place.repoPath, cwd: place.repoPath ?? home, kind: place.repoPath ? "work" : "assistant", planned };
+}
+
 /**
  * How `step`, inserted after `a` and ahead of `b` (either may be missing), is wired: between them, their handoff A→B
  * (`moved`) takes it as its from end and A→step is added; after `a` alone A→step is added, ahead of `b` alone step→B.

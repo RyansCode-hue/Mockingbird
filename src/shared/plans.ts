@@ -243,6 +243,11 @@ export interface PlanWireOut {
   forced: boolean;
   /** A handoff from its Orchestrator to a step that starts: Lay out sends it, as the step's own prompt, and it's counted sent. */
   sentByLayOut: boolean;
+  /**
+   * A handoff from its Orchestrator to a step that waits for another step's handoff too: approved with the plan, it's
+   * counted sent as it's laid out, as the step's prompt carries it, and the Orchestrator finishing doesn't send it again.
+   */
+  withPlan: boolean;
   /** Made once its source has started: when its PR merges, or a terminal on the tree of a step that starts. */
   afterStart: boolean;
   /** Not made: a terminal's wire whose terminal isn't laid out. */
@@ -298,8 +303,9 @@ export function checkPlan(p: Plan, ctx: PlanContext): PlanLayOut {
     names.add(s.name.toLowerCase());
   });
   const step = (k: string) => (at.has(k) ? p.steps[at.get(k)!] : null);
-  // what Lay out sends: a handoff from the Orchestrator that goes when it finishes, whose step starts with its prompt
-  const sentNow = (w: PlanWire) => w.type === "handoff" && w.from === ME && (w.when ?? "finished") === "finished";
+  // what laying the plan out approves: every handoff from the Orchestrator but one that waits for a merge, its step's
+  // prompt carrying it. A step it alone hands off to starts with that prompt; one another step hands off to as well waits
+  const sentNow = (w: PlanWire) => w.type === "handoff" && w.from === ME && w.when !== "pr-merged";
   const startsAt = (k: string) => {
     const s = step(k);
     return !!s && agentStep(s) && p.wires.every((w) => w.type !== "handoff" || w.to !== k || sentNow(w));
@@ -383,7 +389,7 @@ export function checkPlan(p: Plan, ctx: PlanContext): PlanLayOut {
       ? ins.length
         ? `Starts as it's laid out, with this prompt: Lay out sends ${ctx.me.title}'s handoff to it.`
         : "Starts as it's laid out, with this prompt."
-      : `Waits, not started: it starts when ${ins.filter((w) => !sentNow(w)).map((w) => `${nameOf(w.from)}'s`).join(" or ")} handoff is sent.`;
+      : `Waits, not started: it starts when ${ins.filter((w) => !sentNow(w)).map((w) => `${nameOf(w.from)}'s`).join(" or ")} handoff is sent.${ins.some(sentNow) ? ` ${ctx.me.title}'s handoff goes with the plan, as this prompt.` : ""}`;
     return { step: s, starts, repo, where, says, terminal: null, ticket: mine };
   });
 
@@ -431,6 +437,7 @@ export function checkPlan(p: Plan, ctx: PlanContext): PlanLayOut {
       gate: asks ? "ask" : (w.gate ?? "ask"),
       forced: asks,
       sentByLayOut: sentNow(w) && !!z && startsAt(z.key),
+      withPlan: sentNow(w) && !!z && agentStep(z) && !startsAt(z.key),
       afterStart: (w.when === "pr-merged" && w.from !== ME && !!a) || (!!toTerminal && toTerminal.laid && w.from !== ME),
       skipped: !!toTerminal && !toTerminal.laid,
     };

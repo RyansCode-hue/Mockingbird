@@ -289,7 +289,7 @@ describe.skipIf(!appE2E)("a whole wire run in the real app", () => {
       await untilTrue("Builder's turn over", async () => ofKind(fakeLog(home, A), "turn-ended").length === 1 && (await liveOne(app, A))?.status === "idle");
       const finished = ofKind(fakeLog(home, A), "tool")[0];
       expect(finished).toMatchObject({ name: "finish_step", isError: false });
-      expect(finished.reply).toMatch(/^Step finished.*\n- the handoff wire to "Reviewer": readied\. It waits at the wire's gate for the user to send\./);
+      expect(finished.reply).toMatch(/^Step finished.*\n- the handoff wire to "Reviewer": readied\. It waits at the wire's gate for the user: the Send banner above your pane, or its line in Needs you, sends it\./);
       const builderSha = ofKind(fakeLog(home, A), "commit")[0].sha!;
       expect(git(builder.cwd, "rev-parse", "HEAD")).toBe(builderSha);
       expect(builderSha).not.toBe(originMain);

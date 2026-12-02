@@ -159,8 +159,8 @@ describe("the selected handoff", () => {
 
 describe("Activity and progress", () => {
   it("words each kind of entry as a sentence", () => {
-    expect(backoffice.activity.map(activityLine)).toEqual([
-      "Pathlight socket's handoff to CST on VMs is ready. It waits for you to send it.",
+    expect(backoffice.activity.map((a) => activityLine(a))).toEqual([
+      "Pathlight socket's handoff to CST on VMs was held. It waits for you to send it.",
       "Writers stop started, with its prompt.",
       "Pathlight socket started, with its prompt.",
       "Renamed “Backoffice onto VMs” (it was “Orchestrator”).",

@@ -30,6 +30,11 @@ export type DeliveryState = (typeof DELIVERY_STATES)[number];
 
 /** A feedback wire's rounds until a person says otherwise. */
 export const DEFAULT_ROUNDS = 3;
+/**
+ * The most rounds a feedback wire can be set to count, from a window, a template or the Assistant. A wire stored with
+ * more still loads and counts them; One more round, a person's at the limit, still goes past it.
+ */
+export const ROUNDS_MAX = 10;
 /** What a handoff or feedback wire carries when its template says nothing else. */
 export const DEFAULT_TEMPLATE = "{summary}";
 /** What a pr-merged wire with no template of its own carries: the merge, then its source's last summary. */
@@ -122,6 +127,12 @@ const whole =
   (v, where) => {
     const n = num(v, where);
     return Number.isInteger(n) && n >= min ? n : fail(where, `is not a whole number of at least ${min}`);
+  };
+const wholeUpTo =
+  (min: number, max: number): Check<number> =>
+  (v, where) => {
+    const n = num(v, where);
+    return Number.isInteger(n) && n >= min && n <= max ? n : fail(where, `is not a whole number from ${min} to ${max}`);
   };
 
 const SOURCE_REPO: Part = { checks: { provider: oneOf(["ado", "github"] as const), repo: name } satisfies Record<keyof PrRepo, Check<unknown>>, required: ["provider", "repo"] };
@@ -433,6 +444,14 @@ export const isSending = (w: Pick<Wire, "delivery">): boolean => w.delivery?.sta
  */
 export const countedFor = (w: Pick<Wire, "delivery">, pendingId: string): boolean => w.delivery?.id === pendingId && w.delivery.state !== "held";
 
+/** What a delivery's id starts with when Lay out counted its handoff sent (WireDelivery.countSent). */
+export const LAID_DELIVERY = "laid-";
+/**
+ * Whether handoff `w` went with its plan as it was laid out, nothing on it since: its step's prompt carries it (an
+ * Orchestrator's plan, W17), so it isn't readied again before that step starts.
+ */
+export const laidSent = (w: Pick<Wire, "delivery" | "pending">): boolean => !w.pending && w.delivery?.state === "sent" && w.delivery.id.startsWith(LAID_DELIVERY);
+
 /** Whether handoffs lead from `start` to `goal`. */
 function handoffsLead(links: readonly KeptWire[], start: string, goal: string): boolean {
   const seen = new Set<string>();
@@ -540,6 +559,8 @@ export interface FinishStep {
    */
   does: "readies" | "keeps" | "holds" | "passes" | "refused";
   why?: string;
+  /** Keeps: what it carries went with the plan as its step's prompt (laidSent), and that step hasn't started. */
+  laid?: true;
   /** The pending this finish takes back: one the other verdict left that hasn't gone. One on its way can't be. */
   withdraws?: string;
 }
@@ -610,6 +631,9 @@ export function finishPlan(id: string, verdict: WireVerdict | undefined, ctx: Wi
     const step = { wire: k, to: w.to, type: w.type };
     const refused = wireRefusal(w.from, w.to, w.type, { ...ctx, self: k });
     if (refused) return [{ ...step, does: "refused", why: refused }];
+    // what it carries went as its step's prompt: until that step runs, a finish puts nothing new on it
+    const b = ctx.end(w.to);
+    if (w.type === "handoff" && laidSent(w) && b?.where === "planned") return [{ ...step, does: "keeps", laid: true, why: `it went with the plan as “${b.title}”'s prompt, and “${b.title}” hasn't started yet` }];
     const unsent = w.pending && !(isSending(w) && w.delivery!.id === w.pending.id) ? { withdraws: w.pending.id } : {};
     if (w.type === "handoff" && verdict === "changes") return [{ ...step, does: "holds", why: "needs approve", ...unsent }];
     if (w.type === "feedback" && verdict !== "changes") return [{ ...step, does: "passes", ...unsent }];
@@ -665,7 +689,7 @@ const SETTINGS: Part = {
     files: orCleared(list(insideFile)),
     when: oneOf(WIRE_WHENS),
     gate: oneOf(WIRE_GATES),
-    limit: whole(1),
+    limit: wholeUpTo(1, ROUNDS_MAX),
     toolOutput: (v, where) => (typeof v === "boolean" ? v : fail(where, "is not true or false")),
   } satisfies Record<keyof WireSettings, Check<unknown>>,
   required: [],
@@ -888,6 +912,8 @@ export interface Gate {
   atLimit?: boolean;
   /** Still queued at the other end, whose hooks aren't reporting: marking it idle lets the queue go. */
   stalled?: boolean;
+  /** The unattended run covering it (runGrantOf): worked out each time from pipeline-runs.json, never saved with the wire. */
+  run?: { pipeline: string; holds: string | null };
 }
 
 /**
@@ -903,6 +929,27 @@ export interface GateContext extends WireContext {
   fileRefusal: string | null;
   /** A pr-merged wire's pull requests as the merge watch has them; left out, such a wire shows idle and says nothing. */
   mergeView?: (w: Wire) => MergeView | null;
+  /** The unattended run whose pipeline holds wire `w` (main's PipelineRuns.grant); left out, none. Read through runGrantOf. */
+  runGrant?: (w: Pick<Wire, "from" | "to">) => RunGrant | null;
+}
+
+/**
+ * An unattended run covering a wire. While it runs (`holds` null) a gate that asks sends by itself as an automatic one
+ * does, within the run's budget and its stop rules. Paused, or stopped for a person, `holds` says why, and nothing in
+ * its pipeline sends by itself, an automatic gate's included. A person's own Send works either way.
+ */
+export interface RunGrant {
+  pipeline: string;
+  holds: string | null;
+  /** It may start a step that hasn't started yet; it never reopens or resumes one. */
+  startNotStarted: boolean;
+}
+
+/** The run covering wire `w` now, or null: none, or either end in a team room's area, where nothing sends by itself. */
+export function runGrantOf(w: Pick<Wire, "from" | "to">, ctx: Pick<GateContext, "runGrant" | "end">): RunGrant | null {
+  const g = ctx.runGrant?.(w) ?? null;
+  if (!g) return null;
+  return ctx.end(w.from)?.room || ctx.end(w.to)?.room ? null : g;
 }
 
 /** The gate in force on `w`: one set automatic asks once either end is in a team room. */
@@ -923,16 +970,19 @@ export function verdictStops(w: Pick<Wire, "from" | "type">, ctx: Pick<GateConte
 
 /**
  * Why a message queued on wire `id` mustn't be pasted now, or null: the rules on using the wire refuse it (a room's
- * line, a take-over), the source's verdict changed since (verdictStops), or an automatic gate sent it and that gate
- * asks now. Checked again just before the paste.
+ * line, a take-over), the source's verdict changed since (verdictStops), or it was sent by itself (an automatic gate,
+ * or an unattended run) and nothing sends it by itself now: its gate asks with no run going, or its pipeline's run was
+ * paused or stopped for a person. Checked again just before the paste.
  */
 export function queuedRefusal(id: string, w: Wire, ctx: GateContext): string | null {
   const refused = wireRefusal(w.from, w.to, w.type, { ...ctx, self: id }) ?? verdictStops(w, ctx);
   if (refused) return refused;
-  if (!w.delivery?.automatic || gateInForce(w, ctx) === "automatic") return null;
-  return ctx.end(w.from)?.room || ctx.end(w.to)?.room
-    ? "Automatic is off in a team room's area, so what its automatic gate sent waits for you."
-    : "This wire's gate was set to ask, so what its automatic gate sent waits for you.";
+  if (!w.delivery?.automatic) return null;
+  if (ctx.end(w.from)?.room || ctx.end(w.to)?.room) return "Automatic is off in a team room's area, so what its automatic gate sent waits for you.";
+  const run = runGrantOf(w, ctx);
+  if (run?.holds) return `${run.holds}, so what was sent by itself waits for you.`;
+  if (run || gateInForce(w, ctx) === "automatic") return null;
+  return "This wire's gate was set to ask, and no unattended run sends it, so what was sent by itself waits for you.";
 }
 
 /**
@@ -946,7 +996,8 @@ export function gateOf(id: string, w: Wire, ctx: GateContext): Gate {
   const b = ctx.end(w.to);
   const gate = gateInForce(w, ctx);
   const atLimit = !!w.rounds && w.rounds.used >= w.rounds.limit;
-  const base: Pick<Gate, "gate" | "atLimit"> = { gate, ...(atLimit ? { atLimit } : {}) };
+  const run = carriesWork(w.type) ? runGrantOf(w, ctx) : null;
+  const base: Pick<Gate, "gate" | "atLimit" | "run"> = { gate, ...(atLimit ? { atLimit } : {}), ...(run ? { run: { pipeline: run.pipeline, holds: run.holds } } : {}) };
   const blocked = (why: string, more: Partial<Gate> = {}): Gate => ({ ...base, state: "blocked", why, ...more });
 
   // a delivery's every step is written down before it's taken (wireDelivery.ts): while the book can't be, none is

@@ -367,6 +367,23 @@ describe("removing and restoring a wire", () => {
     expect(made(service.remove(id) as any).state.book!.links).toEqual({});
     expect(made(service.restore(id) as any).state.book!.links[id]).toEqual(before);
   });
+  it("puts a restored wire back where it was made, the book byte for byte as it was, an id that reads as an integer listed first wherever it is", () => {
+    const ids = ["aa000001", "bb000002", "14016261"];
+    const { service, store, file } = setup({ newId: () => ids.shift()! });
+    const x = made(service.add("a", "b", "handoff")).id;
+    const y = made(service.add("b", "c", "handoff")).id;
+    const z = made(service.add("a", "c", "context")).id;
+    const at: Record<string, number> = { [x]: 1, [y]: 2, [z]: 3 };
+    store.editWires((book) => ({ book: { ...book, links: Object.fromEntries(Object.entries(book.links).map(([k, w]) => [k, { ...w, createdAt: at[k] }])) } }));
+    store.flush();
+    const before = fs.readFileSync(file, "utf8");
+    expect(Object.keys(service.get().book!.links)).toEqual([z, x, y]);
+    service.remove(y);
+    made(service.restore(y) as any);
+    store.flush();
+    expect(Object.keys(service.get().book!.links)).toEqual([z, x, y]);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+  });
   it("restores only what it removed: a window has no way to supply the record, or to restore twice", () => {
     const { service } = setup();
     expect(refusal(service.restore("nope"))).toMatch(/can't be restored/);

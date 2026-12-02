@@ -1,5 +1,5 @@
-import type { PipelineSummary, PipelineView, StepView, WireView } from "../shared/pipelineApi";
-import type { Activity, Handoff } from "../shared/pipelineRuns";
+import type { PipelineSummary, PipelineView, RunCarriedOn, SendReadyItem, SendReadyReply, StepView, WireView } from "../shared/pipelineApi";
+import type { Activity, Handoff, PipelineRun, StopRule } from "../shared/pipelineRuns";
 import type { Rect } from "../shared/landscape";
 import type { ResolvedLayout, Tile } from "../shared/landscapeModel";
 import { fmtElapsed, plural } from "../shared/format";
@@ -109,11 +109,15 @@ export function wireState(w: WireView, now = Date.now()): { state: string; tone:
   if (g.state === "ready") {
     const held = w.delivery?.state === "held";
     const failed = w.delivery?.state === "failed";
-    const send = w.pending && (g.gate === "ask" || held || failed) ? { wire: w.id, pending: w.pending.id, body: w.pending.body } : null;
+    // an unattended run going sends what an asking gate readies; paused or stopped for you, nothing goes by itself
+    const holds = !!g.run?.holds;
+    const byItself = !holds && (g.gate === "automatic" || !!g.run);
+    const send = w.pending && (!byItself || held || failed) ? { wire: w.id, pending: w.pending.id, body: w.pending.body } : null;
     if (held) return { state: `Held for you${why(w.delivery?.why)}`, tone: "you", send };
     if (failed) return { state: `Didn't send${why(w.delivery?.why)}`, tone: "you", send };
-    if (g.gate === "ask") return { state: `Ready to send${g.why ? ` · ${g.why}` : ""}`, tone: "you", send };
-    return { state: "Sends by itself", tone: "working", send: null };
+    if (byItself) return { state: g.run ? "Its unattended run sends it" : "Sends by itself", tone: "working", send: null };
+    if (holds) return { state: "Ready to send · its run is holding", tone: "you", send };
+    return { state: `Ready to send${g.why ? ` · ${g.why}` : ""}`, tone: "you", send };
   }
   if (g.state === "sending") return { state: "Sending…", tone: "working", send: null };
   if (g.state === "sent") {
@@ -235,12 +239,18 @@ function fromHistory(h: Handoff, title: string, now: number): Shown {
   };
 }
 
-const handoffWord = (s: Handoff["state"]): string => ({ queued: "Queued", sent: "Sent", placed: "Left in its prompt", failed: "Didn't send", held: "Held", started: "Started" })[s];
+const handoffWord = (s: Handoff["state"]): string => ({ ready: "Ready", queued: "Queued", sent: "Sent", placed: "Left in its prompt", failed: "Didn't send", held: "Held", started: "Started" })[s];
 
 // ---- Activity -----------------------------------------------------------------------------------
 
-/** One line of a pipeline's Activity, as a sentence. */
-export function activityLine(a: Activity): string {
+/** `s` ending as a sentence does. */
+const sentence = (s: string): string => (/[.!?…”]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+/**
+ * One line of a pipeline's Activity, as a sentence. `titleOf` names a step a run's entry gives only by id (those keep
+ * no title); one it can't name is "a step".
+ */
+export function activityLine(a: Activity, titleOf: (step: string) => string | undefined = () => undefined): string {
   switch (a.kind) {
     case "started":
       return `${a.title} started${a.handoff ? ", with its prompt" : ""}.`;
@@ -255,10 +265,47 @@ export function activityLine(a: Activity): string {
       const why = a.why ? ` ${a.why}` : "";
       if (a.state === "sent") return `${a.fromTitle}'s handoff to ${a.toTitle} was sent${by}.${why}`;
       if (a.state === "placed") return `${a.fromTitle}'s handoff was left in ${a.toTitle}'s prompt, unsent.${why}`;
-      if (a.state === "held") return `${a.fromTitle}'s handoff to ${a.toTitle} is ready.${why || " It waits for you."}`;
+      if (a.state === "ready") return `${a.fromTitle}'s handoff to ${a.toTitle} is ready.${why || " It waits for you."}`;
+      if (a.state === "held") return `${a.fromTitle}'s handoff to ${a.toTitle} was held${by}.${why || " It waits for you."}`;
       if (a.state === "failed") return `${a.fromTitle}'s handoff to ${a.toTitle} didn't send.${why}`;
       return `${a.fromTitle}'s handoff to ${a.toTitle} was queued${by}.${why}`;
     }
+    case "run": {
+      const step = a.step ? (titleOf(a.step) ?? "a step") : null;
+      switch (a.did) {
+        case "started":
+          return `You turned on Run unattended${a.budget ? ` (budget ${plural(a.budget, "send")})` : ""}.`;
+        case "paused":
+          return "You paused the unattended run.";
+        case "resumed":
+          return "The unattended run went on.";
+        case "stopped":
+          return "Run unattended was turned off.";
+        case "stalled":
+          return `The unattended run stopped${step ? ` at ${step}` : ""}: ${sentence(a.why ?? "it needs you")}`;
+        case "carried":
+          return `${step ? `${step} was answered, so the` : "The"} unattended run went on by itself.`;
+        case "restarted":
+          return sentence(a.why ?? "Mockingbird quit while it ran, so it's paused");
+        case "notResumed":
+          return `${step ? `After ${step}'s recovery the` : "The"} unattended run stayed stopped: ${sentence(a.why ?? "it needs you")}`;
+      }
+      return "The unattended run changed.";
+    }
+    case "recovered":
+      switch (a.did) {
+        case "retried":
+          return `You retried ${a.title}.`;
+        case "reran":
+          return `You re-ran ${a.title} from there.`;
+        case "skipped":
+          return `You skipped ${a.title}: it counts as done and its handoffs are readied.`;
+        case "replaced":
+          return `You replaced ${a.title}${a.as ? " with a fresh session" : ""}.`;
+        case "ranAgain":
+          return `You laid it out again${a.ticket ? ` on #${a.ticket}` : ""}.`;
+      }
+      return "You recovered a step.";
   }
 }
 
@@ -348,4 +395,100 @@ export function frameRects(layout: Pick<ResolvedLayout, "tiles" | "ghosts">, ste
 export function frameLabel(s: Pick<PipelineSummary, "done" | "steps" | "waits" | "asks">): { progress: string; you: string | null } {
   const you = [s.waits ? `${s.waits} to send` : null, s.asks ? `${s.asks} asking` : null].filter(Boolean).join(" · ");
   return { progress: progressOf(s), you: you || null };
+}
+
+// ---- the unattended run -------------------------------------------------------------------------
+
+/** Each stop rule as the Unattended run panel lists it: what stops the run. */
+export const STOP_LINE: Readonly<Record<StopRule, string>> = {
+  asks: "A step asks you something",
+  rounds: "A verdict loops past its rounds",
+  fails: "A step fails or exits",
+  budget: "The send budget runs out",
+  sends: "A send fails or can't go by itself",
+};
+
+/** Whether Run unattended is on: going, paused, or stopped for you. One turned off isn't. */
+export const runOn = (run: PipelineRun | null | undefined): run is PipelineRun => !!run && run.state !== "stopped";
+
+/** "6 of 20 sends". */
+export const sendsLine = (run: Pick<PipelineRun, "used" | "budget">): string => `${run.used} of ${plural(run.budget, "send")}`;
+
+/**
+ * The pill beside its name while Run unattended is on. Stopped for you is amber (red when a step failed); paused by
+ * you is quiet, as nothing waits on you that you didn't ask for, but paused as Mockingbird started is for you to look at.
+ */
+export function runPill(run: PipelineRun | null | undefined): { text: string; tone: Tone } | null {
+  if (!runOn(run)) return null;
+  if (run.state === "running") return { text: "Running unattended", tone: "working" };
+  if (run.state === "stalled") return { text: "Stalled", tone: run.stalled?.rule === "fails" ? "failed" : "you" };
+  return { text: "Paused", tone: run.stalled ? "you" : "quiet" };
+}
+
+/** What a stalled run asks of you, by the rule that stopped it. */
+const UNTIL: Readonly<Record<StopRule | "none", string>> = {
+  asks: "answer it (the run goes on by itself then) or resume the run",
+  rounds: "look at the loop, then resume the run",
+  fails: "retry the step, skip it, or resume the run",
+  budget: "turn Run unattended on again with a new budget",
+  sends: "send it yourself or resume the run",
+  none: "resume the run",
+};
+
+/** The banner under the header while a run is paused or stopped for you, and what it offers. */
+export interface RunBanner {
+  tone: Tone;
+  /** Why, as its first sentence, in bold. */
+  lead: string;
+  rest: string;
+  /** The step it stopped at, for its Open. */
+  step: string | null;
+  /** A step failed: Retry is offered. */
+  retry: boolean;
+  /** Resume is offered; once its budget is spent only a new budget goes on. */
+  resume: boolean;
+}
+
+/** Run `run`'s banner, or null while it goes or is off. `titleOf` names its steps. */
+export function runBanner(run: PipelineRun | null | undefined, titleOf: (step: string) => string | undefined): RunBanner | null {
+  if (!run || run.state === "running" || run.state === "stopped") return null;
+  const s = run.stalled;
+  const step = s?.step && titleOf(s.step) !== undefined ? s.step : null;
+  const spent = run.used >= run.budget;
+  if (run.state === "paused")
+    return {
+      tone: s ? "you" : "quiet",
+      lead: s ? sentence(s.why) : "Paused.",
+      rest: "Nothing in it sends by itself until you resume it; your own Send still works.",
+      step: null,
+      retry: false,
+      resume: !spent,
+    };
+  const rule = spent ? "budget" : (s?.rule ?? "none");
+  return {
+    tone: s?.rule === "fails" ? "failed" : "you",
+    lead: sentence(s?.why ?? "The unattended run stopped for you"),
+    rest: `The unattended run stopped${s?.rule ? ` (${STOP_LINE[s.rule].toLowerCase()})` : ""}: nothing else sends by itself until you ${UNTIL[rule]}.`,
+    step,
+    retry: s?.rule === "fails" && !!step,
+    resume: !spent,
+  };
+}
+
+/** A recovery's answer, said: what it did, then what became of the run: going on, or why it stays stopped (amber: yours to act on). */
+export function recoveredLine(said: string, run: RunCarriedOn | null): { text: string; tone: Tone } {
+  if (!run) return { text: sentence(said), tone: "plain" };
+  if (run.resumed) return { text: `${sentence(said)} Its unattended run went on.`, tone: "plain" };
+  return { text: `${sentence(said)} ${sentence(run.why)}`, tone: "you" };
+}
+
+/** What Send all ready sends: exactly the messages the run sheet shows with a Send, each with the pending it showed. */
+export const readyItems = (rows: readonly SheetRow[]): SendReadyItem[] => rows.flatMap((r) => (r.kind === "wire" && r.send ? [{ wire: r.send.wire, pending: r.send.pending }] : []));
+
+/** Send all ready's answer, said: all sent, or how many and why each other wasn't (amber: yours to act on). */
+export function sentReadyLine(reply: SendReadyReply, nameOf: (wire: string) => string): { text: string; tone: Tone } {
+  const refused = reply.sent.flatMap((x) => ("refused" in x.reply ? [{ wire: x.wire, why: x.reply.refused }] : []));
+  const sent = reply.sent.length - refused.length;
+  if (!refused.length) return { text: sent === 1 ? "Sent." : `Sent all ${sent}.`, tone: "plain" };
+  return { text: `Sent ${sent} of ${reply.sent.length}. ${refused.map((x) => `To ${nameOf(x.wire)}: ${sentence(x.why)}`).join(" ")}`, tone: "you" };
 }

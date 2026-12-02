@@ -26,6 +26,7 @@ import { CodexFolderNotice } from "./codexFolderNotice";
 import { conversationsOf, withConversation } from "./meters";
 import { writeFileAtomic } from "./fileOps";
 import { compactBlocker } from "../shared/contextBudget";
+import { placedStep, stepPlaceOf, type StepPlace } from "../shared/pipelineEdit";
 import { tildePath } from "../shared/paths";
 import { pasteText } from "../shared/pasteText";
 import { isRemotePaneId, type PaneSnapshot, type RoomSandboxChange } from "../shared/team/livePanes";
@@ -1955,7 +1956,7 @@ export class SessionManager {
    * room's sandbox wouldn't take as it starts (create() asks again then), or a repo that isn't there, is outside its
    * room's folders, or is another step's folder it works in.
    */
-  editPlanned(id: string, edit: StepEdit): SessionInfo {
+  editPlanned(id: string, edit: StepEdit, placedBack?: { base: string | null; ticketBranch: boolean }): SessionInfo {
     this.ownOnly(id, "edit it");
     this.refuseWhileQuitting();
     if (this.starting.has(id)) throw new Error(BEING_STARTED);
@@ -1967,16 +1968,14 @@ export class SessionManager {
     const group = rec.taskGroup ?? null;
     const why = permissionModeRefusal(agent, mode, { role: rec.role, roomSandboxed: !!group && this.roomSandboxOff?.(group) === false });
     if (why) throw new Error(why);
-    const place = edit.repoPath !== undefined || edit.worktree !== undefined ? this.plannedPlace(rec, edit) : null;
-    const next: SessionInfo = { ...rec, planned: { ...rec.planned! } };
-    if (place) {
-      next.repoPath = place.repoPath;
-      next.cwd = place.repoPath ?? os.homedir();
-      next.kind = place.repoPath ? "work" : "assistant";
-      next.planned!.worktree = place.worktree;
-      // a branch to cut from is its old repo's
-      if (place.repoPath !== rec.repoPath) delete next.planned!.base;
-      if (!place.worktree) delete next.planned!.ticketBranch;
+    const place = this.plannedPlace(rec, edit);
+    const next: SessionInfo = place ? placedStep(rec, place, os.homedir()) : { ...rec, planned: { ...rec.planned! } };
+    // an edit undone: what its record held of its branches as it was (main's own, never a window's)
+    if (placedBack) {
+      if (placedBack.base) next.planned!.base = placedBack.base;
+      else delete next.planned!.base;
+      if (placedBack.ticketBranch && next.planned!.worktree) next.planned!.ticketBranch = true;
+      else delete next.planned!.ticketBranch;
     }
     if (edit.title !== undefined) next.title = stepTitle(edit.title);
     if (edit.agent !== undefined) next.agent = edit.agent;
@@ -2002,20 +2001,16 @@ export class SessionManager {
   }
 
   /**
-   * Where not-started step `rec` would work with `edit`'s repo and worktree, checked as planStep checks a new step's:
-   * the repo there, a worktree only in a repo, inside its room's folders. Throws why not. A step that works in another
-   * session's folder (sharesWith) has that one's repo, so it can't be given another.
+   * Where not-started step `rec` would work with `edit`'s repo and worktree (stepPlaceOf), checked as planStep checks a
+   * new step's: the repo there, a worktree only in a repo, inside its room's folders. Throws why not; null when the edit
+   * leaves both alone.
    */
-  private plannedPlace(rec: SessionInfo, edit: StepEdit): { repoPath: string | null; worktree: boolean } {
-    const step = rec.planned!;
-    if (step.sharesWith) throw new Error(`${titled(rec)} works in another session's folder, so its repo is that one's: it can't be given one of its own`);
-    const asked = edit.repoPath?.trim();
-    const repoPath = edit.repoPath !== undefined ? (asked ? expandHome(asked) : null) : rec.repoPath;
-    if (repoPath && repoPath !== rec.repoPath && !fs.existsSync(repoPath)) throw new Error(`${repoPath} isn't there`);
-    const worktree = edit.worktree !== undefined ? edit.worktree : !!repoPath && step.worktree;
-    if (worktree && !repoPath) throw new Error("A worktree needs a repo");
-    this.refuseRoomFolder(rec.taskGroup ?? rec.ticketId ?? null, repoPath ?? os.homedir());
-    return { repoPath, worktree };
+  private plannedPlace(rec: SessionInfo, edit: StepEdit): StepPlace | null {
+    const place = stepPlaceOf(rec, edit, expandHome);
+    if (!place) return null;
+    if (place.repoPath && place.repoPath !== rec.repoPath && !fs.existsSync(place.repoPath)) throw new Error(`${place.repoPath} isn't there`);
+    this.refuseRoomFolder(rec.taskGroup ?? rec.ticketId ?? null, place.repoPath ?? os.homedir());
+    return place;
   }
 
   /**

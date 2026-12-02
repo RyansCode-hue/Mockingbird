@@ -3,7 +3,7 @@ import { isObj, type Area } from "./landscape";
 import { oneLine, quoted } from "./team/agentText";
 import { hiddenTextRefusal, INVISIBLE_RE, visibleLine, type TextUse } from "./hiddenText";
 import { AGENT_KINDS, isWorkItemId, ticketIdOf, type AgentKind } from "./types";
-import { carriesWork, linkRefusal, templateOf, WIRE_GATES, WIRE_TYPES, WIRE_WHENS, type Wire, type WireGate, type WireSettings, type WireType, type WireWhen } from "./wires";
+import { carriesWork, linkRefusal, ROUNDS_MAX, templateOf, WIRE_GATES, WIRE_TYPES, WIRE_WHENS, type Wire, type WireGate, type WireSettings, type WireType, type WireWhen } from "./wires";
 
 /**
  * Pipeline templates (docs/landscape-wires.md, W9): a chain of steps and the wires between them, saved from the
@@ -76,7 +76,7 @@ export interface PipelineTemplate extends TemplateBody {
   savedAt: number;
 }
 
-export const TEMPLATE_MAX = { steps: 8, wires: 16, name: 60, stepName: 80, prompt: 8000, rounds: 10, model: 80 } as const;
+export const TEMPLATE_MAX = { steps: 8, wires: 16, name: 60, stepName: 80, prompt: 8000, rounds: ROUNDS_MAX, model: 80 } as const;
 
 /** Why a template, or part of one, can't be used: said to the user as it is. */
 export class TemplateError extends Error {
