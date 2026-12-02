@@ -403,9 +403,12 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
 .side-view.off { display: none; }
 /* the tree's own head says nothing the rail doesn't; the Team rooms' keeps its way back */
 .side-view > .side-head:not(:has(.side-back)) { display: none; }
-.side-tool { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.side-tool .side-head { padding-right: 6px; }
-.side-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 4px; background: var(--fill-subtle); font: 400 10.5px var(--ui); color: var(--text-3); }
+/* a tool docked in focus: a solid panel in the side bar's slot, inset in the glass under the rail's icons, so none of
+   its text is under glass (its head is styled with the tool windows') */
+.side-tool {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 8px 8px; overflow: hidden; border-radius: 16px;
+  background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow);
+}
 .side-close { margin-left: auto; }
 .side-tool-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .filter {
@@ -3934,24 +3937,26 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
 /* S5: tool windows (design O), placed on the landscape or docked at its right edge */
 .ls-row { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .ls-row > .ls-wrap { flex: 1; min-width: 0; }
+/* A tool window, placed or docked, and a tool docked beside a workspace in focus (FocusPanel.tsx) are solid panels: a
+   head with the tool's name, its scope quiet after it and its buttons at the end (close last), over the tool */
 .ls-window {
-  position: absolute; display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; background: var(--bg-side, var(--bg-pane));
-  box-shadow: 0 0 0 1px var(--line-strong2), 0 8px 22px rgba(0, 0, 0, .2);
+  position: absolute; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--card);
+  box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow);
 }
 .ls-window.dragging { box-shadow: 0 0 0 1.5px var(--pane-focus), 0 18px 40px rgba(0, 0, 0, .38); }
-.ls-win-head {
-  display: flex; align-items: center; gap: 7px; flex-shrink: 0; height: 32px; min-width: 0; padding: 0 6px 0 10px;
-  background: var(--bg-pane-header); border-bottom: 1px solid var(--line-soft); user-select: none; cursor: grab;
+.ls-win-head, .side-tool > .side-head {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 48px; min-width: 0; padding: 0 10px 0 16px;
+  background: transparent; border-bottom: 1px solid var(--line-soft); user-select: none; cursor: grab;
 }
-.ls-window.docked .ls-win-head { cursor: default; }
-.ls-win-ico { display: inline-flex; flex-shrink: 0; color: var(--text-3); }
+.ls-window.docked .ls-win-head, .side-tool > .side-head { cursor: default; }
+.ls-win-ico { display: none; flex-shrink: 0; color: var(--text-3); }
 .ls-win-ico svg { width: 14px; height: 14px; }
-.ls-win-t { flex-shrink: 0; font: 600 12px var(--ui); color: var(--text-1); }
-.ls-win-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 4px; background: var(--fill-subtle); font: 400 10.5px var(--ui); color: var(--text-3); }
-.ls-win-docked { flex-shrink: 0; font: 400 10.5px var(--ui); color: var(--text-4); }
+.ls-win-t, .side-tool .side-title { flex-shrink: 0; font: 600 13.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-1); }
+.ls-win-scope, .side-scope { min-width: calc-size(max-content, min(size, 6ch)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; font: 400 11.5px var(--ui); color: var(--text-3); }
+.ls-win-docked { flex-shrink: 0; font: 400 11.5px var(--ui); color: var(--text-4); }
 .ls-win-btn {
-  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
-  padding: 0; border: none; border-radius: 5px; background: none; color: var(--text-3); cursor: pointer;
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  padding: 0; border: none; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer;
 }
 .ls-win-btn:hover, .ls-win-btn:focus-visible { color: var(--text-1); background: var(--fill-subtle); }
 .ls-win-btn svg { width: 13px; height: 13px; }
@@ -3970,6 +3975,8 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
 }
 .ls-window.compact .ls-win-t { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12.5 * var(--u)); }
 .ls-window.compact .ls-win-scope { flex: 1 0 100%; padding: 0; background: none; font-size: calc(10 * var(--u)); color: var(--text-3); }
+/* zoomed out, the head names its tool by its icon too, as the rail does */
+.ls-window.compact .ls-win-ico { display: inline-flex; }
 .ls-window.compact .ls-win-ico svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
 .ls-window.compact .ls-win-n { font-weight: 500; color: var(--text-3); }
 .ls-window.compact .ls-win-btn, .ls-window.compact .ls-spacer, .ls-window.compact .ls-win-docked { display: none; }
@@ -3981,8 +3988,24 @@ pre.wg-body { margin: 0; resize: none; white-space: pre-wrap; overflow-wrap: any
   min-height: var(--ls-ch, calc(50 * var(--u))); max-height: var(--ls-ch, none);
 }
 .ls-band-cards .ls-acard { min-height: var(--ls-ch, calc(52 * var(--u))); }
-.ls-dock { flex: 0 0 auto; width: 320px; display: flex; flex-direction: column; gap: 1px; min-height: 0; background: var(--line-soft); border-left: 1px solid var(--line-soft); }
-.ls-dock .ls-window { position: static; flex: 1 1 0; min-height: 0; border-radius: 0; box-shadow: none; }
+/* docked at the landscape's right edge, as the focus pane is: 10 px clear of the window's edge and of each other */
+.ls-dock { flex: 0 0 auto; width: 340px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 0 10px; }
+.ls-dock .ls-window { position: static; flex: 1 1 0; min-height: 0; border-radius: 20px; }
+/* what the tools hold, in their windows and docked in focus: section heads in sentence case, list rows rounded and
+   inset alike */
+:is(.ls-window, .side-tool) :is(.sc-sec, .ex-sec, .rv-sec) { padding: 12px 16px 6px; font: 600 11.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+:is(.ls-window, .side-tool) :is(.sc-sec, .ex-sec, .rv-sec):hover { color: var(--text-1); }
+:is(.ls-window, .side-tool) .fp-row { height: 30px; margin: 0 8px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; }
+:is(.ls-window, .side-tool) .fp-row.active { box-shadow: none; }
+:is(.ls-window, .side-tool) .fp-dir { font: 400 11px var(--ui); color: var(--text-4); }
+:is(.ls-window, .side-tool) :is(.sv-file, .rv-svc) { min-height: 30px; margin: 0 8px; padding-left: 8px; padding-right: 8px; border-radius: 8px; }
+:is(.ls-window, .side-tool) .fp-note { padding: 8px 16px; font: 400 11.5px/1.5 var(--ui); }
+:is(.ls-window, .side-tool) :is(.sc-branch, .rv-head, .rv-bar) { padding-left: 16px; padding-right: 16px; }
+:is(.ls-window, .side-tool) :is(.sc-msg, .rv-json) { margin-left: 16px; margin-right: 16px; border-radius: 10px; font-size: 12.5px; }
+:is(.ls-window, .side-tool) .sc-commit { margin: 8px 16px; height: 32px; border-radius: 10px; }
+:is(.ls-window, .side-tool) .sc-review { width: auto; align-self: stretch; margin-left: 16px; margin-right: 16px; border-radius: 10px; }
+:is(.ls-window, .side-tool) :is(.sv-scope, .sv-input) { margin-left: 16px; margin-right: 16px; border-radius: 10px; }
+:is(.ls-window, .side-tool) .ex-head { padding-left: 16px; padding-right: 16px; }
 
 /* ---- the app Assistant's tab (AssistantTab.tsx, docs/assistant.md): in the side bar, in the area tree's place, as wide
    as the side bar is dragged to; the thread scrolls between its header and the Rules and message box at its foot ---- */
