@@ -13,11 +13,25 @@ export interface PrefStore {
   setItem(key: string, value: string): void;
 }
 
-/** The value saved under `key`, or `fallback` when there's none or it can't be read. */
-export function readPref<T>(key: string, fallback: T, store?: PrefStore): T {
+/** A pref's check that a saved value is one this version can show; anything else reads as the default. */
+export type PrefCheck<T> = (v: unknown) => v is T;
+
+/** A check that a saved value is one of `values`. */
+export function oneOf<T extends string>(values: readonly T[]): PrefCheck<T> {
+  return (v: unknown): v is T => typeof v === "string" && (values as readonly string[]).includes(v);
+}
+
+/** The value saved under `key`, or `fallback` when there's none, it can't be read, or it fails `valid`. */
+export function readPref<T>(key: string, fallback: T, store?: PrefStore, valid?: PrefCheck<T>): T {
   try {
     const v = (store ?? localStorage).getItem(key);
-    return v == null ? fallback : (JSON.parse(v) as T);
+    if (v == null) return fallback;
+    const saved: unknown = JSON.parse(v);
+    if (valid && !valid(saved)) {
+      console.warn(`[mockingbird] the saved ${key} (${v}) isn't one this version knows; using the default`);
+      return fallback;
+    }
+    return saved as T;
   } catch (err) {
     console.warn(`[mockingbird] couldn't read the saved ${key}; using the default:`, err);
     return fallback;
@@ -35,9 +49,12 @@ export function writePref(key: string, value: unknown, store?: PrefStore): boole
   }
 }
 
-/** useState kept under `key`: read once when the view mounts, saved on every change while `save` holds. */
-export function usePersisted<T>(key: string, initial: T | (() => T), save = true): [T, Dispatch<SetStateAction<T>>] {
-  const [value, setValue] = useState<T>(() => readPref(key, typeof initial === "function" ? (initial as () => T)() : initial));
+/**
+ * useState kept under `key`: read once when the view mounts, saved on every change while `save` holds. A saved
+ * value that fails `valid` reads as `initial`, which is then saved over it.
+ */
+export function usePersisted<T>(key: string, initial: T | (() => T), save = true, valid?: PrefCheck<T>): [T, Dispatch<SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => readPref(key, typeof initial === "function" ? (initial as () => T)() : initial, undefined, valid));
   useEffect(() => {
     if (save) writePref(key, value);
   }, [key, value, save]);

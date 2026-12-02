@@ -43,7 +43,7 @@ import { installTooltips } from "./tooltips";
 import { dirtyKeys } from "./CodeEditor";
 import { AGENT_NAME, HELPDESK_PRESET, asQuitAgent, otherAgent, isErr, sanitizeSegment, splitGroupKey, topOfKey, groupKey, isWorkItemId, ticketIdOf, ticketOfSession, UI_COMMANDS, type MissingFolder, type SessionInfo, type SessionPreset, type SessionStatus, type Settings, type WorktreeStateInfo, type UsageReport, type UpdateProgress, type UpdateOutcome, type CollabRoom, type TranscriptHit, type RunServiceState, type DebugFrame, type Meters, type LspLocation, type OverlapReport, type AgentUpdateNotice, type MessageMode, type OptionalTab, type IpcResult, type AgentTold, type StepStarted, type Forgotten, type StepInserted } from "../shared/types";
 import { openLink } from "./uiUtil";
-import { type Tab, TAB_LABELS } from "./tabs";
+import { type Tab, TAB_LABELS, isTab } from "./tabs";
 import { CommandPalette, HelpModal } from "./Palette";
 import { ASSISTANT_KEYS, AssistantTab, useAssistant } from "./AssistantTab";
 import type { AssistantWindowAction } from "../shared/assistant";
@@ -84,7 +84,7 @@ import { NewSessionModal, ImportModal, type LaunchKind } from "./NewSession";
 import { roomRepoNames } from "./newSessionModel";
 import { fmtElapsed, plural } from "../shared/format";
 import { baseName } from "../shared/paths";
-import { usePersisted, readPref, writePref } from "./prefs";
+import { usePersisted, readPref, writePref, oneOf } from "./prefs";
 import { inTabOrder, rerank, tabRankOf } from "../shared/tabOrder";
 import { D, EASE, initMotion, play } from "./motion";
 import { StatusDot } from "./StatusDot";
@@ -326,7 +326,7 @@ function App() {
   // a lone pane's "+" promotes it to a workspace, but only once the new session
   // actually exists — cancelling the dialog must leave the pane exactly as it was
   const [pendingWs, setPendingWs] = useState<{ id: string; key: string } | null>(null);
-  const [tab, setTab] = usePersisted<Tab>("mb.tab", "sessions");
+  const [tab, setTab] = usePersisted<Tab>("mb.tab", "sessions", true, isTab);
   /** The tab shown now, and the last few tabs with the user's input (inputStamp) as each came: a jump that waited reads them. */
   const tabNow = useRef(tab);
   tabNow.current = tab;
@@ -351,7 +351,7 @@ function App() {
   const [presets, setPresets] = useState<SessionPreset[]>([]);
   const [presetDraft, setPresetDraft] = useState<SessionPreset | null>(null);
   const shownTab = (t: Tab) => !(hiddenTabs as Tab[]).includes(t);
-  const [theme, setTheme] = usePersisted<"dark" | "light">("mb.theme", "dark");
+  const [theme, setTheme] = usePersisted<"dark" | "light">("mb.theme", "dark", true, oneOf(["dark", "light"]));
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     applyTermTheme(theme === "light"); // xterm colors follow the app theme

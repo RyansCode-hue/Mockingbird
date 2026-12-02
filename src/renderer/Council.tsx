@@ -26,7 +26,7 @@ import { PanelRightIcon } from "./Icons";
 import { RepoPick } from "./RepoPick";
 import { CouncilTicketsDialog } from "./CouncilTickets";
 import { useAction, type RunAction } from "./useAction";
-import { usePersisted } from "./prefs";
+import { usePersisted, oneOf } from "./prefs";
 
 const MODES: { id: CollabMode; label: string; note: string }[] = [
   { id: "step", label: "Step", note: "one round, then waits for you" },
@@ -215,7 +215,7 @@ type Call = RunAction;
 function Room({ room, catalog, onDeleted, onOpenSession }: { room: CollabRoom; catalog: Catalog; onDeleted: () => void; onOpenSession: (id: string) => void }) {
   const [draft, setDraft] = useState("");
   const { busy, doing, run: call, error } = useAction();
-  const [view, setView] = usePersisted<"thread" | "rounds">("mb.collab.view", "thread");
+  const [view, setView] = usePersisted<"thread" | "rounds">("mb.collab.view", "thread", true, oneOf(["thread", "rounds"]));
   const [inspector, setInspector] = usePersisted<boolean>("mb.collab.inspector", true);
   const [open, setOpen] = useState<Set<string>>(() => new Set()); // folded messages / grid cells the user opened
   const endRef = useRef<HTMLDivElement>(null);

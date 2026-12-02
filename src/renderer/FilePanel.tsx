@@ -12,7 +12,7 @@ import { ChangeCount } from "./changeCount";
 import { settled } from "./settled";
 import { plural } from "../shared/format";
 import { baseName, dirName, tildePath } from "../shared/paths";
-import { usePersisted } from "./prefs";
+import { usePersisted, oneOf } from "./prefs";
 import { D, EASE, play } from "./motion";
 
 const STATUS_TITLE: Record<GitChange["status"], string> = {
@@ -439,7 +439,7 @@ function FileViewer({
     .filter((l): l is number => l !== null);
   const saveRef = useRef<(() => void) | null>(null);
   const [copyNote, copy] = useCopyNote();
-  const [layout, setLayout] = usePersisted<"inline" | "split">("mb.files.diffLayout", "inline");
+  const [layout, setLayout] = usePersisted<"inline" | "split">("mb.files.diffLayout", "inline", true, oneOf(["inline", "split"]));
   const deleted = open.status === "D";
 
   const live = useRef(true);

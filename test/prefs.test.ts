@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readPref, writePref, type PrefStore } from "../src/renderer/prefs";
+import { oneOf, readPref, writePref, type PrefStore } from "../src/renderer/prefs";
+import { TAB_LABELS, isTab } from "../src/renderer/tabs";
 
 const memory = (init: Record<string, string> = {}): PrefStore & { data: Record<string, string> } => {
   const data = { ...init };
@@ -44,5 +45,23 @@ describe("remembered UI state", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(writePref("mb.layout", { g: "2x2" }, broken)).toBe(false);
     expect(String(warn.mock.calls[0][0])).toContain("mb.layout");
+  });
+});
+
+describe("a remembered choice from a fixed set", () => {
+  it("reads back a choice this version has", () => {
+    expect(readPref("mb.theme", "dark", memory({ "mb.theme": '"light"' }), oneOf(["dark", "light"]))).toBe("light");
+  });
+  it("reads a choice this version doesn't have, or a value of another shape, as the default, and names the key", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const valid = oneOf(["dark", "light"]);
+    expect(readPref("mb.theme", "dark", memory({ "mb.theme": '"blue"' }), valid)).toBe("dark");
+    expect(readPref("mb.theme", "dark", memory({ "mb.theme": "3" }), valid)).toBe("dark");
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0][0])).toContain("mb.theme");
+  });
+  it("knows every top-bar tab, and nothing else, as a saved tab", () => {
+    for (const t of Object.keys(TAB_LABELS)) expect(isTab(t), t).toBe(true);
+    for (const v of ["landscape", "grid", "", null, 1]) expect(isTab(v), String(v)).toBe(false);
   });
 });
