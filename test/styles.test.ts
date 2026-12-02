@@ -51,18 +51,38 @@ describe("the stylesheet", () => {
   });
 
   it("puts glass only on the chrome floating over the canvas, never behind a terminal, and makes it opaque under Reduce transparency", () => {
+    // a selector list's selectors, split at its top-level commas, a whole-selector :is(a, b) read as a and b
+    const selectors = (list: string): string[] => {
+      const parts: string[] = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] === "(") depth++;
+        else if (list[i] === ")") depth--;
+        else if (list[i] === "," && depth === 0) {
+          parts.push(list.slice(start, i));
+          start = i + 1;
+        }
+      }
+      parts.push(list.slice(start));
+      return parts.map((s) => s.trim()).filter(Boolean).flatMap((s) => {
+        const is = s.match(/^:is\((.*)\)$/);
+        return is ? selectors(is[1]) : [s];
+      });
+    };
     // every rule that blurs what's behind it, by its selectors (a rule that turns the blur off doesn't count)
     const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const blurring = [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)]
       .filter((m) => /(?:^|[;\s])backdrop-filter:\s*(?!none\b)[^\s;]/.test(m[2]))
-      .flatMap((m) => m[1].split(",").map((s) => s.trim()))
-      .filter(Boolean);
+      .flatMap((m) => selectors(m[1]));
     const chrome = [".topbar > .tabs", ".topbar > .tb-right", ".side-chrome", ".sidebar", ".statusbar", ".ls-hud", ".ls-minimap", ".ls-sw-tree", ".ls-sw-bar"];
-    expect([...new Set(blurring)].sort()).toEqual([...chrome].sort());
+    // menus, popovers, tooltips, ⌘K, toasts and notices, and the dialogs' frames: they float over everything
+    const overlays = [".mb-menu", ".who-pop", ".usage-pop", ".wn-pop", ".t2s-pop", ".ctx-pop", ".mb-tip", ".drag-label", ".palette", ".ls-note", ".ls-hint", ".ls-banner", ".house-toast", ".copy-toast", ".scroll-toast", ".ls-tour-card", ".modal", ".bdetail"];
+    expect([...new Set(blurring)].sort()).toEqual([...chrome, ...overlays].sort());
     for (const s of blurring) expect(s, s).not.toMatch(/pane|xterm|term|ls-node|ls-card|ls-window|ls-focus/);
-    // Reduce transparency: the same chrome, on an opaque surface, with no blur
-    const reduced = css.match(/@media \(prefers-reduced-transparency: reduce\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
-    for (const s of chrome) expect(reduced, s).toContain(s);
+    // Reduce transparency: the same chrome and overlays, on an opaque surface, with no blur
+    const reduced = [...css.matchAll(/@media \(prefers-reduced-transparency: reduce\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+    for (const s of [...chrome, ...overlays]) expect(reduced, s).toContain(s);
     expect(reduced).toMatch(/background:\s*var\(--glass-solid\)/);
     expect(reduced).toMatch(/backdrop-filter:\s*none/);
     // moderate: the canvas under the chrome can hold many live terminals
