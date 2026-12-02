@@ -35,7 +35,8 @@ import { listWorkItems, workItemStates, updateWorkItem, listComments, addComment
 import { PipelineStore } from "./pipeline";
 import { LandscapeStore } from "./landscape";
 import { WireService } from "./wires";
-import { PipelineEdits } from "./pipelineEdit";
+import { APPLIED_MAX, PipelineEdits } from "./pipelineEdit";
+import { PipelineRunner } from "./pipelineRunner";
 import { settingsOf, wiresInOrder, type WireState } from "../shared/wires";
 import { WireDelivery } from "./wireDelivery";
 import { PipelineRuns } from "./pipelineRuns";
@@ -54,7 +55,7 @@ import { PATCH_NOTES_GUIDANCE } from "./ticketToolSchemas";
 import { presetRequest } from "./presets";
 import { draftTemplate, removedTemplate, savedTemplates, setAsideTemplates, TemplateLayOuts, updatedTemplate } from "./templates";
 import { readTemplates } from "../shared/pipelineTemplates";
-import { isObj } from "../shared/landscape";
+import { isObj, type Area } from "../shared/landscape";
 import { HELPDESK_KEEPS_ITS_CONVERSATION, helpdeskShareRefusal, inHelpdeskFolder } from "./helpdesk";
 import { reviewPrompt } from "./review";
 import { shouldNotify, toolsLostNotice } from "./notifications";
@@ -125,7 +126,7 @@ import { BUILT_IN_TEMPLATE, type LayOutReply } from "../shared/pipelineTemplates
 import { takenOverWhy, UNTAKEN_CALLS } from "./takenOverGuard";
 import type { PrPreflight } from "../shared/types";
 import { wireDeps } from "./assistant/tools/wires";
-import { readProblem } from "../shared/landscapeModel";
+import { newAreaPatch, readProblem } from "../shared/landscapeModel";
 import { FolderReader } from "./assistant/sessionFiles";
 import { roomsUnsandboxedOf } from "../shared/team/livePanes";
 import { isShareableGroup, type Settings } from "../shared/types";
@@ -880,6 +881,7 @@ async function startStep(id: string, from?: string | null, ticketTitle?: string 
     info = await sessions.startPlanned(id, from ?? upstreamOf(id));
   } catch (err) {
     pipelineRuns.startFailed(id, err instanceof Error ? err.message : String(err));
+    pipelineRunner.startFailed(id, err instanceof Error ? err.message : String(err));
     throw err;
   }
   try {
@@ -1905,9 +1907,14 @@ const wires = new WireService({
   // its source's repository is recorded as it begins waiting, not at its first check
   onWaiting: () => void prWatch.recordSources().catch((err) => logError("merge watch: recording a waiting wire's source repository failed", err)),
   undoFile: path.join(MB_DIR, "wire-undo.json"),
+  // an unattended run going lets a gate that asks send by itself, within its budget (pipelineRunner.ts)
+  runs: { grant: (w) => pipelineRuns.grant(w) },
 });
+/** Pipeline edits' History, kept in pipeline-runs.json's applied[] (once that store is made, below). */
+const appliedHistory = () => pipelineRuns.appliedHistory(APPLIED_MAX);
 // editing a pipeline once it's laid out: a step's spec, any session's model, a step put in between two
 const pipelineEdits = new PipelineEdits({
+  history: { append: (p, e) => appliedHistory().append(p, e), list: (p) => appliedHistory().list(p), take: (p, t) => appliedHistory().take(p, t) },
   sessions,
   wires,
   forget: (id) => {
@@ -2031,7 +2038,12 @@ const layOutTemplate = (raw: unknown): Promise<LayOutReply> =>
           addTerminal: (agent, as) => wires.addTerminal(agent, { create: (q) => sessions.create(q), forget: (id) => sessions.kill(id, true) }, as),
           roomOfGroup: (group) => sessions.roomOfGroup?.(group) ?? null,
         })
-  );
+  ).then((r) => {
+    // its pipeline came from a template (an Orchestrator's, alone, makes one only once its plan is laid out)
+    const first = r.steps[0]?.id;
+    if (first) pipelineRuns.recordOrigin(first, "template", isObj(raw) && typeof raw.ticketId === "string" && raw.ticketId.trim() ? raw.ticketId.trim().replace(/^#/, "") : null);
+    return r;
+  });
 handle("templates:layOut", (raw) => layOutTemplate(raw));
 // the agents' finish_step, read_context and read_terminal (routed by messaging), a person's Finish step, and what an
 // agent is told of its wires as it launches
@@ -2085,8 +2097,14 @@ const delivery: WireDelivery = new WireDelivery({
   takenOver: () => (takeover ? (sid, doing) => takeover!.takenOverRefusal(sid, doing) : null),
   log: logError,
   notify: (id, title, body) => notifySession(id, title, body),
-  // every body sent along a wire is kept in its pipeline's history, as the book lets it go once it's sent
-  onDelivery: (e) => pipelineRuns.delivered(e),
+  // every body sent along a wire is kept in its pipeline's history, as the book lets it go once it's sent; what an
+  // unattended run sent and then couldn't deliver stops it for you
+  onDelivery: (e) => {
+    pipelineRuns.delivered(e);
+    pipelineRunner.delivered(e);
+  },
+  // a run's send is counted in pipeline-runs.json before it's written to the wire book
+  runs: { spend: (p) => pipelineRuns.spend(p) },
 });
 handle("wires:send", (id, pending, body, opts) => delivery.send(id, pending, body, opts));
 handle("wires:sendAgain", (id, pending, body, opts) => delivery.sendAgain(id, pending, body, opts));
@@ -2108,11 +2126,63 @@ const pipelineRuns: PipelineRuns = new PipelineRuns({
   log: logError,
   onChanged: () => pipelineIpc.changed(),
 });
-const pipelineIpc = registerPipelineIpc({ handle, toWindow, runs: pipelineRuns });
-pipelinesMoved = () => pipelineIpc.changed();
+/** A fresh session where step `s` worked (Start fresh), told `o.prompt`, taking its wires all or none: let go again when they can't move. */
+async function freshStep(s: SessionInfo, o: { agent: AgentKind; model: string | null; effort: string | null; title: string; prompt: string }): Promise<SessionInfo> {
+  const next = await sessions.create(
+    companionRequest(s, {
+      agent: o.agent,
+      title: o.title,
+      initialPrompt: o.prompt,
+      ...(o.model ? { model: o.model } : {}),
+      ...(o.effort ? { effort: o.effort } : {}),
+      ...(s.ticketId ? { ticketId: s.ticketId } : {}),
+      ...(s.permissionMode && o.agent === (s.agent ?? "claude") ? { permissionMode: s.permissionMode } : {}),
+    })
+  );
+  const moved = wires.rekey(s.id, next.id);
+  if (!("refused" in moved)) return next;
+  try {
+    forgetSession(next.id);
+  } catch (err) {
+    logError(`pipelines: ${next.id}, started in ${s.id}'s place, didn't take its wires and couldn't be let go`, err);
+    throw new Error(`${s.ticketTitle ?? s.title}'s wires couldn't move to its fresh session (${moved.refused}), and that session couldn't be let go: forget it from its menu.`, { cause: err });
+  }
+  throw new Error(`Its wires couldn't move to a fresh session (${moved.refused}), so none was kept.`);
+}
+// Send all ready, unattended runs and a step's recovery (pipelineRunner.ts), through the paths a person's own act takes
+const pipelineRunner: PipelineRunner = new PipelineRunner({
+  runs: pipelineRuns,
+  delivery,
+  sessions,
+  book: () => landscape.wires().book,
+  finish: (s, summary) => wireTools.finish(s, { summary }, "you"),
+  start: (id) => startStep(id),
+  fresh: freshStep,
+  setModel: (id, change) => pipelineEdits.setModel(id, change),
+  editStep: (id, edit) => pipelineEdits.editStep(id, edit),
+  frame: (wire, body) => wireTools.messageFor(wire, body, { automatic: false }),
+  draft: (ids, shape) => templateDraftOf(ids, shape),
+  layOut: (req) => layOutTemplate(req),
+  newArea: (area, repo) => {
+    const l = landscape.get().landscape;
+    if (Object.hasOwn(l.areas, area)) return null;
+    return (newAreaPatch(l, area, repo ? { path: repo, base: null } : null)?.areas?.[area] as Area | undefined) ?? null;
+  },
+  ticketTitleOf: (id) => pipeline.get(id)?.title ?? null,
+  log: logError,
+});
+const pipelineIpc = registerPipelineIpc({ handle, toWindow, runs: pipelineRuns, runner: pipelineRunner, edits: pipelineEdits });
+pipelinesMoved = () => {
+  pipelineRuns.refresh();
+  pipelineIpc.changed();
+};
 sessions.watch(() => pipelineIpc.changed());
-// a step's process ending is kept in its pipeline's history, with its exit code
-sessions.onStatusChanged((info, before) => pipelineRuns.statusChanged(info, before));
+// a step's process ending is kept in its pipeline's history, with its exit code; asking something, or ending before
+// its step finished, stops an unattended run, and an answer carries it on
+sessions.onStatusChanged((info, before) => {
+  pipelineRuns.statusChanged(info, before);
+  pipelineRunner.statusChanged(info, before);
+});
 
 // ---- ticket pipeline: each ticket's stage, PRs, feedback and drafted comments ----
 const pipeline = new PipelineStore(path.join(MB_DIR, "pipeline.json"));
@@ -2167,6 +2237,7 @@ function layOutHeldPlan(id: unknown, shown: unknown, at: unknown): Promise<PlanL
     start: (id, from, ticketTitle) => startStep(id, from, ticketTitle),
     addTerminal: (agent, as) => wires.addTerminal(agent, { create: (q) => sessions.create(q), forget: (id) => sessions.kill(id, true) }, as),
     countSent: (wire, why) => delivery.countSent(wire, why),
+    recordOrigin: (session, ticket) => pipelineRuns.recordOrigin(session, "plan", ticket),
   });
 }
 handle("plans:layOut", (id, shown, at) => layOutHeldPlan(id, shown, at));

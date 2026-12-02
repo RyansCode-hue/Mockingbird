@@ -1955,7 +1955,7 @@ export class SessionManager {
    * room's sandbox wouldn't take as it starts (create() asks again then), or a repo that isn't there, is outside its
    * room's folders, or is another step's folder it works in.
    */
-  editPlanned(id: string, edit: StepEdit): SessionInfo {
+  editPlanned(id: string, edit: StepEdit, placedBack?: { base: string | null; ticketBranch: boolean }): SessionInfo {
     this.ownOnly(id, "edit it");
     this.refuseWhileQuitting();
     if (this.starting.has(id)) throw new Error(BEING_STARTED);
@@ -1977,6 +1977,13 @@ export class SessionManager {
       // a branch to cut from is its old repo's
       if (place.repoPath !== rec.repoPath) delete next.planned!.base;
       if (!place.worktree) delete next.planned!.ticketBranch;
+    }
+    // an edit undone: what its record held of its branches as it was (main's own, never a window's)
+    if (placedBack) {
+      if (placedBack.base) next.planned!.base = placedBack.base;
+      else delete next.planned!.base;
+      if (placedBack.ticketBranch && next.planned!.worktree) next.planned!.ticketBranch = true;
+      else delete next.planned!.ticketBranch;
     }
     if (edit.title !== undefined) next.title = stepTitle(edit.title);
     if (edit.agent !== undefined) next.agent = edit.agent;

@@ -1,13 +1,13 @@
 import { closeWarningLines } from "../../../shared/closing";
 import type { LandscapePatch } from "../../../shared/landscape";
-import { forgetPatch, pipelineStages, pipelineStageTiles, undoOf, type Tile } from "../../../shared/landscapeModel";
-import { drawnLayout } from "../../../shared/pipelineRuns";
+import { forgetPatch, pipelineStages, undoOf, type Tile } from "../../../shared/landscapeModel";
+import { derivePipelines, drawnLayout, type DerivedPipeline } from "../../../shared/pipelineRuns";
 import { insertDefaults, pipelineTemplateOf } from "../../../shared/pipelineEdit";
 import { BUILT_IN_ID, TEMPLATE_MAX, type PipelineTemplate, type TemplateBody } from "../../../shared/pipelineTemplates";
 import { ME, type PlanView } from "../../../shared/plans";
 import { plainLine, quoted } from "../../../shared/team/agentText";
 import { AGENT_NAME, topOfKey, type AgentKind, type Forgotten, type InsertStepRequest, type ModelChange, type SessionInfo, type StepEdit } from "../../../shared/types";
-import { carriesWork, WIRE_GATES, WIRE_WHENS, type WireGate, type WireSettings, type WireType, type WireWhen } from "../../../shared/wires";
+import { carriesWork, ROUNDS_MAX, WIRE_GATES, WIRE_WHENS, type WireGate, type WireSettings, type WireType, type WireWhen } from "../../../shared/wires";
 import { CLAUDE_EFFORTS } from "../../agents";
 import { modelRefusal } from "../../pipelineEdit";
 import type { AssistantDeps, AssistantWire } from "../deps";
@@ -205,11 +205,26 @@ export function pipelineTools(d: Deps): AssistantTool[] {
       ...(remote ? { mine: false, owner: s.room?.ownerName ?? "a teammate" } : {}),
     };
   };
-  const pipelineOut = (layout: ReturnType<typeof drawn>, stages: Tile[][], wires: AssistantWire[], full: boolean) => {
-    const ids = new Set(stages.flat().flatMap((t) => [...t.members, ...(t.closed ?? [])].map((s) => s.id)));
+  /**
+   * Derived pipeline `p` as the tool gives it: its steps stage by stage (derivePipelines), what else is drawn with them
+   * (terminals, tabs no wire reaches) apart, and the wires among them.
+   */
+  const derivedOut = (layout: ReturnType<typeof drawn>, p: DerivedPipeline, wires: AssistantWire[], full: boolean) => {
     const ghost = new Set(layout.ghosts);
+    const at = new Map<string, { s: SessionInfo; t: Tile }>();
+    for (const t of [...layout.tiles, ...layout.ghosts]) for (const s of [...t.members, ...(t.closed ?? [])]) at.set(s.id, { s, t });
+    const out = (id: string) => {
+      const x = at.get(id);
+      return x ? [stepOf(x.s, ghost.has(x.t), x.t, full)] : [];
+    };
+    const stages: ReturnType<typeof stepOf>[][] = [];
+    for (const st of p.steps) (stages[st.stage] ??= []).push(...out(st.id));
+    const steps = new Set(p.steps.map((s) => s.id));
+    const besides = p.sessions.filter((id) => !steps.has(id)).flatMap(out);
+    const ids = new Set(p.sessions);
     return {
-      stages: stages.map((column) => column.flatMap((t) => [...t.members, ...(t.closed ?? [])].map((s) => stepOf(s, ghost.has(t), t, full)))),
+      stages: stages.filter((s) => s?.length),
+      ...(besides.length ? { besides } : {}),
       wires: wires
         .filter((w) => ids.has(w.from) && ids.has(w.to))
         .map((w) => ({ id: w.id, from: w.from, to: w.to, type: w.type, when: w.when, gate: w.gate, state: w.state, ...(w.why ? { why: w.why } : {}), ...(w.waiting ? { waiting: true } : {}), ...(w.rounds ? { rounds: w.rounds } : {}) })),
@@ -268,7 +283,7 @@ export function pipelineTools(d: Deps): AssistantTool[] {
       wire: WIRE_ARG,
       when: { type: "string", enum: WIRE_WHENS, description: "When it sends: finished (when its source says it's finished), manual (only when the user sends), pr-merged (a handoff, when its source's pull request merges)" },
       gate: { type: "string", enum: WIRE_GATES, description: `ask (waits for the user's Send) or automatic (sends by itself${what})` },
-      rounds: { type: "integer", minimum: 1, maximum: 20, description: "A feedback wire's rounds" },
+      rounds: { type: "integer", minimum: 1, maximum: ROUNDS_MAX, description: `A feedback wire's rounds, at most ${ROUNDS_MAX}` },
       tool_output: { type: "boolean", description: "A context link: whether the other end reads its tool output" },
       sends: { type: "string", maxLength: PROMPT_MAX, description: 'A handoff or feedback wire: what it sends ({summary}, {files}… as its Settings take them), or "" for its default' },
       files: { type: "array", items: { type: "string", minLength: 1, maxLength: 300 }, maxItems: 20, description: "Paths in its source's folder that {files} sends; [] for none" },
@@ -349,25 +364,21 @@ export function pipelineTools(d: Deps): AssistantTool[] {
         const layout = drawn();
         const wires = d.wireList();
         const full = !!a.full_prompts;
+        // one pipeline however many areas its wires cross, as the Pipelines view has it
+        const all = derivePipelines(layout, wires);
         if (a.session !== undefined) {
           if (!knownTitle(d, a.session)) throw new Error(noSession(a.session));
-          const p = pipelineStageTiles(layout, a.session, wires);
-          if (!p) return { text: JSON.stringify({ session: a.session, pipeline: null, why: "No wire joins it to another workspace in its area, or it isn't on the landscape" }) };
-          return { text: JSON.stringify({ area: p.area, pipeline: pipelineOut(layout, p.stages, wires, full) }) };
+          const p = all.find((x) => x.sessions.includes(a.session!));
+          if (!p) return { text: JSON.stringify({ session: a.session, pipeline: null, why: "No wire joins it to another workspace, or it isn't on the landscape" }) };
+          return { text: JSON.stringify({ area: p.areas[0], ...(p.areas.length > 1 ? { areas: p.areas } : {}), pipeline: derivedOut(layout, p, wires, full) }) };
         }
         const area = topOfKey(a.group!);
         const tiles = [...layout.tiles, ...layout.ghosts].filter((t) => t.area === area);
         if (!tiles.length) return { text: JSON.stringify({ area, pipelines: [], why: `Nothing is drawn in ${areaName(area)}` }) };
-        const covered = new Set<string>();
-        const pipelines: ReturnType<typeof pipelineOut>[] = [];
-        for (const t of tiles) {
-          if (covered.has(t.key)) continue;
-          const p = pipelineStageTiles(layout, t.key, wires);
-          if (!p) continue;
-          for (const x of p.stages.flat()) covered.add(x.key);
-          pipelines.push(pipelineOut(layout, p.stages, wires, full));
-        }
-        const unwired = tiles.filter((t) => !covered.has(t.key)).length;
+        const here = all.filter((p) => p.areas.includes(area));
+        const covered = new Set(here.flatMap((p) => p.sessions));
+        const pipelines = here.map((p) => ({ ...(p.areas.length > 1 ? { areas: p.areas } : {}), ...derivedOut(layout, p, wires, full) }));
+        const unwired = tiles.filter((t) => ![...t.members, ...(t.closed ?? [])].some((s) => covered.has(s.id))).length;
         return { text: JSON.stringify({ area, pipelines, ...(unwired ? { unwired: `${unwired} workspace${unwired === 1 ? " isn't" : "s aren't"} wired to another in it` } : {}) }) };
       },
     }),

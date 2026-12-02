@@ -8,6 +8,7 @@ import {
   checkDraft,
   DRAFT_MAX,
   isDraftKey,
+  placedBackOf,
   specOfStep,
   type AppliedEdit,
   type AppliedHistory,
@@ -28,7 +29,7 @@ export { readModelChange, readStepEdit } from "../shared/pipelineEdit";
 
 export interface PipelineEditDeps {
   sessions: Pick<SessionManager, "list" | "resumable" | "planned" | "editPlanned" | "setClosedModel" | "relaunchWith" | "planStep">;
-  wires: Pick<WireService, "get" | "add" | "repoint" | "remove" | "revert" | "context">;
+  wires: Pick<WireService, "get" | "add" | "repoint" | "remove" | "unmake" | "revert" | "context">;
   /** Let a step this made go again, with its wires (sessions:kill with forget): an insert whose wires were refused. */
   forget(id: string): void;
   /** The models and efforts this Mac's agents offer (models:catalog); null when they can't be read. */
@@ -270,8 +271,11 @@ export class PipelineEdits {
     return { info, wires, note: null };
   }
 
-  /** insertStep, answering the handoff it took too. `keepWaiting`: refused, taken back, when that handoff has a message waiting, which its new from end would let go. */
-  private async insertNow(raw: unknown, o: { keepWaiting?: boolean } = {}): Promise<Inserted> {
+  /**
+   * insertStep, answering the handoff it took too. Refused when that handoff has a message waiting, which its new from
+   * end would let go (repointedWire), as a draft's health check refuses it: send it first.
+   */
+  private async insertNow(raw: unknown): Promise<Inserted> {
     if (!isObj(raw)) throw new Error("Say the step to insert, and after or ahead of which session");
     const req = raw as Partial<InsertStepRequest>;
     if (req.repoPath !== undefined && req.repoPath !== null && typeof req.repoPath !== "string") throw new Error("A step's repo is a folder's path, or null for none");
@@ -291,7 +295,10 @@ export class PipelineEdits {
     const state = this.d.wires.get();
     if (!state.book) throw new Error(state.refused ?? "Wires can't be read right now.");
     const noHandoff = () => `There's no handoff from ${quoted(a!)} to ${quoted(b!)} to put a step in`;
-    if (!insertWiring(a?.id ?? null, b?.id ?? null, "", state.book.links)) throw new Error(noHandoff());
+    const waitingOn = () => `A message is waiting on the handoff from ${quoted(a!)} to ${quoted(b!)} now, and putting a step in between would let it go: send it first`;
+    const first = insertWiring(a?.id ?? null, b?.id ?? null, "", state.book.links);
+    if (!first) throw new Error(noHandoff());
+    if (first.moved && own(state.book.links, first.moved)?.pending) throw new Error(waitingOn());
 
     const spec = insertSpec(req, insertDefaults(a, b));
     const edit = readStepEdit({ title: req.title, agent: spec.agent, model: spec.model, effort: spec.effort, ...(req.prompt !== undefined ? { prompt: req.prompt } : {}) });
@@ -343,7 +350,7 @@ export class PipelineEdits {
     const made: string[] = [];
     if (wiring.moved) {
       const before = own(now.links, wiring.moved)!;
-      if (o.keepWaiting && before.pending) return takeBack(`A message is waiting on the handoff from ${quoted(a!)} to ${quoted(b!)} now, and putting a step in between would let it go: send it first.`);
+      if (before.pending) return takeBack(`${waitingOn()}.`);
       const r = this.d.wires.repoint(wiring.moved, { from: info.id });
       if ("refused" in r) return takeBack(`${quoted(info)} couldn't hand off to ${quoted(b!)}: ${r.refused}`);
       moved = { wire: wiring.moved, before, after: { from: info.id, to: before.to } };
@@ -446,7 +453,7 @@ export class PipelineEdits {
     switch (o.kind) {
       case "insertStep": {
         const { kind: _kind, key: _key, ...req } = o;
-        const r = await this.insertNow({ ...req, after: req.after ? id(req.after) : null, before: req.before ? id(req.before) : null }, { keepWaiting: true });
+        const r = await this.insertNow({ ...req, after: req.after ? id(req.after) : null, before: req.before ? id(req.before) : null });
         keys.set(o.key, r.info.id);
         return { kind: "inserted", step: r.info.id, title: r.info.title, moved: r.moved, wires: r.wires };
       }
@@ -455,8 +462,10 @@ export class PipelineEdits {
         const rec = this.d.sessions.planned().find((s) => s.id === step);
         if (!rec) throw new Error(`${this.titleOf(step)} has started, or isn't a step of this Mac's: only a step that hasn't started yet is edited`);
         const back = backEdit(o.edit, specOfStep(rec));
+        // a repo or worktree changed lets go of its base and ticket branch: its Undo puts them back with them
+        const place = o.edit.repoPath !== undefined || o.edit.worktree !== undefined ? { place: placedBackOf(rec) } : {};
         const info = await this.editStep(step, o.edit);
-        return { kind: "edited", step, back, after: specOfStep(info) };
+        return { kind: "edited", step, back, after: specOfStep(info), ...place };
       }
       case "setModel": {
         const step = id(o.step);
@@ -519,7 +528,7 @@ export class PipelineEdits {
         return tried(`“${u.title}” stays: forget it from its menu`, () => this.d.forget(u.step));
       }
       case "edited":
-        return tried(`${this.titleOf(u.step)} stays as it was edited`, () => this.d.sessions.editPlanned(u.step, u.back));
+        return tried(`${this.titleOf(u.step)} stays as it was edited`, () => this.d.sessions.editPlanned(u.step, u.back, u.place));
       case "model":
         return tried(`${this.titleOf(u.step)} keeps its new model`, () => (u.did === "edited" ? this.d.sessions.editPlanned(u.step, u.back) : this.d.sessions.setClosedModel(u.step, u.back)));
       case "repointed": {
@@ -527,7 +536,8 @@ export class PipelineEdits {
         return "refused" in r ? `${wireName(u.before)} stays moved to ${this.titleOf(u.after.from)} → ${this.titleOf(u.after.to)} (${r.refused})` : null;
       }
       case "added": {
-        const r = this.d.wires.remove(u.wire);
+        // taken back with no Undo of its own: restoring it would only make again what this takes back
+        const r = this.d.wires.unmake(u.wire, u.made);
         return "refused" in r ? `${wireName(u.made)} stays (${r.refused})` : null;
       }
       case "removed": {

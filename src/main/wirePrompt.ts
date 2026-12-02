@@ -316,6 +316,13 @@ export function wiredNotice(lines: readonly WireLine[], verdictDue: boolean): st
 }
 
 /** What an agent starts knowing about its wires (its launch's instructions), or null when it has none worth saying. */
+/**
+ * Where the user sends a handoff waiting at a gate that asks, for an agent to point them to: the Send banner above the
+ * pane it waits from (`pane`: "your pane", "that step's pane"), or its line in Needs you. One wording, so no agent asks
+ * for a button that isn't there.
+ */
+export const sentFrom = (pane: string): string => `the Send banner above ${pane}, or its line in Needs you, sends it`;
+
 export function wireInstructions(lines: readonly WireLine[], verdictDue: boolean): string | null {
   const said = lines.flatMap((l) => {
     if (l.direction === "out" && (l.type === "handoff" || l.type === "feedback")) return [`- a ${l.type} wire to ${otherEnd(l.other)}: when your step is done, what you did waits at its gate for the user to send.`];

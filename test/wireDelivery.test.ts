@@ -73,7 +73,23 @@ interface Setup {
    * which room each session is shared in.
    */
   roomSandboxes?: boolean;
+  /** An unattended run over the sessions in `members` (PipelineRuns' grant and spend, as a ledger the test reads and sets). */
+  run?: RunLedger;
 }
+
+/** A stand-in for one pipeline's unattended run: what grant answers and spend counts, and how often each was asked. */
+interface RunLedger {
+  members: Set<string>;
+  state: "running" | "paused" | "stalled" | "stopped";
+  budget: number;
+  used: number;
+  startNotStarted: boolean;
+  /** Set: the count can't be saved, and spend says so. */
+  unsaved?: string;
+  /** The book's wire on each spend, as the count went before it was written. */
+  spentAhead: (string | undefined)[];
+}
+const ledger = (members: string[] = [], over: Partial<RunLedger> = {}): RunLedger => ({ members: new Set(members), state: "running", budget: 10, used: 0, startNotStarted: false, spentAhead: [], ...over });
 
 const ROOM_MARKER = "ab".repeat(16);
 const roomLaunch: RoomLaunch = { env: {}, denyReads: [], codexPermissions: [], claudeSettings: { sandbox: { enabled: true } }, instructions: null, allowTools: [], inline: false, guards: { secrets: true, coauthors: true }, sandboxMarker: ROOM_MARKER, agentEnv: {}, codexFolderNotice: false };
@@ -121,6 +137,17 @@ function setup(o: Setup = {}) {
     delivery: { withdraw: (id, w) => d.withdraw(id, w), restoring: (w) => d.restoring(w), restored: (id) => d.restored(id) },
     ...(o.roomSandboxes ? { outsideSandbox: (id: string) => !!rooms[id] && m.list().some((s) => s.id === id && outsideRoomSandbox(s.agent, m.guardsOf(id))) } : {}),
     ...(o.ids ? { newId: () => ids.shift() ?? `w${Math.random().toString(16).slice(2, 9)}` } : {}),
+    ...(o.run
+      ? {
+          runs: {
+            grant: (w: Pick<Wire, "from" | "to">) => {
+              const r = o.run!;
+              if (r.state === "stopped" || (!r.members.has(w.from) && !r.members.has(w.to))) return null;
+              return { pipeline: "pipe", holds: r.state === "running" ? null : r.state === "paused" ? "Its pipeline's unattended run is paused" : "Its pipeline's unattended run has stopped for you", startNotStarted: r.startNotStarted };
+            },
+          },
+        }
+      : {}),
   });
   const told: { id: string; title: string; body: string }[] = [];
   const made: PendingsMade[] = [];
@@ -158,6 +185,21 @@ function setup(o: Setup = {}) {
       deliveries.push(e);
       if (deliveryFails.throws) throw new Error("the history is broken");
     },
+    ...(o.run
+      ? {
+          runs: {
+            spend: () => {
+              const r = o.run!;
+              r.spentAhead.push(deliveryOnDisk());
+              if (r.state !== "running") return { refused: "Its unattended run isn't going" };
+              if (r.used >= r.budget) return { refused: `Its unattended run has used its budget of ${r.budget} sends`, rule: "budget" as const };
+              if (r.unsaved) return { refused: `Its unattended run couldn't count this send (${r.unsaved})`, rule: "sends" as const };
+              r.used++;
+              return null;
+            },
+          },
+        }
+      : {}),
   });
   // W2's finishing, which plans and fills a finish and has delivery write it: the one way a pending lands
   const tools: WireTools = new WireTools({
@@ -1433,8 +1475,8 @@ describe("finishing a step, through the one writer", () => {
     expect(reply.result.split("\n")).toEqual([
       "Step finished: Mockingbird keeps your summary. Along this workspace's wires:",
       '- the handoff wire to "Reviewer": readied. Its gate sent it, and it\'s on its way.',
-      '- the handoff wire to "Tester": readied. It waits at the wire\'s gate for the user to send: “Tester” isn\'t running: an automatic gate never reopens a workspace, so this waits for you to send it.',
-      '- the handoff wire to "Deployer": readied. It waits at the wire\'s gate for the user to send.',
+      '- the handoff wire to "Tester": readied. It waits at the wire\'s gate for the user: the Send banner above your pane, or its line in Needs you, sends it. “Tester” isn\'t running: an automatic gate never reopens a workspace, so this waits for you to send it.',
+      '- the handoff wire to "Deployer": readied. It waits at the wire\'s gate for the user: the Send banner above your pane, or its line in Needs you, sends it.',
     ]);
     vi.advanceTimersByTime(150);
     expect(t.ptyOf(b.id).writes.at(-1)).toBe("\r");
@@ -1475,7 +1517,7 @@ describe("finishing a step, through the one writer", () => {
     const reply = (await t.tools.call(t.m.list().find((s) => s.id === a.id)!, "finish_step", { summary: "Built it." })) as { result?: string; error?: string };
     expect(reply.error).toBeUndefined();
     expect(reply.result).toMatch(/^Step finished: Mockingbird keeps your summary/);
-    expect(reply.result).toContain('- the handoff wire to "Reviewer": readied. It waits at the wire\'s gate for the user to send: Its gate failed as this step finished (the gate broke), so it waits for you.');
+    expect(reply.result).toContain('- the handoff wire to "Reviewer": readied. It waits at the wire\'s gate for the user: the Send banner above your pane, or its line in Needs you, sends it. Its gate failed as this step finished (the gate broke), so it waits for you.');
     expect(reply.result).toContain('- the handoff wire to "Tester": readied. Its gate sent it, and it\'s on its way.');
     expect(t.wireOf(wb).delivery).toMatchObject({ state: "held", why: "Its gate failed as this step finished (the gate broke), so it waits for you." });
     expect(t.logged).toContainEqual(expect.stringMatching(/finish readied .* on .*, and its gate failed: the gate broke/));
@@ -1808,15 +1850,17 @@ describe("a handoff Lay out sent as its step's prompt (W17)", () => {
 describe("onDelivery: a pipeline's history hears each delivery, with its body", () => {
   const seen = (t: { deliveries: DeliveryEvent[] }) => t.deliveries.map((e) => [e.state, e.body, e.automatic]);
 
-  it("a person's Send: queued, then sent, each with the body as it was sent", async () => {
+  it("a person's Send: ready for them as it's readied, queued, then sent, each with the body as it was then", async () => {
     const t = await ready();
     await t.d.send(t.w, t.p, "the summary, as you left it");
     vi.advanceTimersByTime(150);
     expect(seen(t)).toEqual([
+      ["ready", "the summary", false],
       ["queued", "the summary, as you left it", false],
       ["sent", "the summary, as you left it", false],
     ]);
-    expect(t.deliveries[1]).toMatchObject({ wire: t.w, from: t.a.id, to: t.b.id, pending: t.p });
+    expect(t.deliveries[0]).toMatchObject({ wire: t.w, from: t.a.id, to: t.b.id, pending: t.p });
+    expect(t.deliveries[2]).toMatchObject({ wire: t.w, from: t.a.id, to: t.b.id, pending: t.p });
     // the book lets the body go once it's sent; the history kept it
     expect(t.wireOf(t.w).pending).toBeUndefined();
   });
@@ -1826,8 +1870,8 @@ describe("onDelivery: a pipeline's history hears each delivery, with its body", 
     t.m.write(t.b.id, "half a thought");
     await t.d.send(t.w, t.p, "the summary");
     vi.advanceTimersByTime(121_500);
-    expect(seen(t).map(([state]) => state)).toEqual(["queued", "placed"]);
-    expect(t.deliveries[1].why).toMatch(/unsent text/);
+    expect(seen(t).map(([state]) => state)).toEqual(["ready", "queued", "placed"]);
+    expect(t.deliveries[2].why).toMatch(/unsent text/);
   });
 
   it("failed when its pane closed with it queued, and when its wire was removed with it queued: told once each", async () => {
@@ -1835,8 +1879,8 @@ describe("onDelivery: a pipeline's history hears each delivery, with its body", 
     t.m.statusFromHook({ paneId: t.b.id, status: "working" });
     await t.d.send(t.w, t.p, "the summary");
     t.m.kill(t.b.id, false);
-    expect(seen(t).map(([state]) => state)).toEqual(["queued", "failed"]);
-    expect(t.deliveries[1]).toMatchObject({ body: "the summary", why: "“Reviewer” was closed before this reached it" });
+    expect(seen(t).map(([state]) => state)).toEqual(["ready", "queued", "failed"]);
+    expect(t.deliveries[2]).toMatchObject({ body: "the summary", why: "“Reviewer” was closed before this reached it" });
 
     const u = await ready();
     u.m.statusFromHook({ paneId: u.b.id, status: "working" });
@@ -1844,8 +1888,8 @@ describe("onDelivery: a pipeline's history hears each delivery, with its body", 
     u.service.remove(u.w);
     u.idle(u.b.id);
     vi.advanceTimersByTime(150);
-    expect(seen(u).map(([state]) => state)).toEqual(["queued", "failed"]);
-    expect(u.deliveries[1]).toMatchObject({ body: "the summary", why: "Its wire was removed before it was pasted." });
+    expect(seen(u).map(([state]) => state)).toEqual(["ready", "queued", "failed"]);
+    expect(u.deliveries[2]).toMatchObject({ body: "the summary", why: "Its wire was removed before it was pasted." });
   });
 
   it("an automatic gate's: sent by itself, or held saying why", async () => {
@@ -1875,5 +1919,148 @@ describe("onDelivery: a pipeline's history hears each delivery, with its body", 
     vi.advanceTimersByTime(150);
     expect(t.wireOf(t.w).delivery).toMatchObject({ state: "sent" });
     expect(t.logged.filter((l) => l.includes("its pipeline's history wasn't told"))).toHaveLength(2);
+  });
+});
+
+describe("an unattended run (GateContext.runGrant)", () => {
+  /** `n` panes at their prompts, each handing off to the next through a gate that asks, every one in the run. */
+  async function running(n: number, run = ledger()) {
+    const t = setup({ run });
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const s = await t.pane(`Step ${i}`);
+      t.idle(s.id);
+      ids.push(s.id);
+      run.members.add(s.id);
+    }
+    const wires = ids.slice(1).map((to, i) => t.add(ids[i], to));
+    return { ...t, run, ids, wires };
+  }
+
+  it("sends on a gate that asks, its count written to the run before anything is written to the book, and past the hop count", async () => {
+    const t = await running(5);
+    expect(t.gate(t.wires[0])).toMatchObject({ state: "idle", gate: "ask", run: { pipeline: "pipe", holds: null } });
+    for (let i = 0; i < 4; i++) {
+      watching.wire = t.wires[i];
+      await t.offer(t.wires[i], `step ${i}`);
+      vi.advanceTimersByTime(150);
+      t.idle(t.ids[i + 1]);
+    }
+    expect(t.wires.map((w) => t.wireOf(w).delivery)).toEqual(t.wires.map(() => expect.objectContaining({ state: "sent", automatic: true })));
+    expect(t.ptyOf(t.ids[4]).writes[0]).toBe("|[automatic from Step 3 to Step 4] step 3|");
+    // each counted ahead of its own queued write, and a run's send starts the hop count again
+    expect(t.run.used).toBe(4);
+    expect(t.run.spentAhead).toEqual([undefined, undefined, undefined, undefined]);
+    expect(t.book().notes[t.ids[4]]).toEqual({ hops: 0 });
+  }, 60_000);
+
+  it("starts a step not started only when it's set to, and never reopens or resumes a workspace", async () => {
+    const t = await running(1);
+    const b = t.planned(t.ids[0], "Tester");
+    t.run.members.add(b.id);
+    const w = t.add(t.ids[0], b.id);
+    await t.offer(w);
+    expect(t.wireOf(w).delivery).toMatchObject({ state: "held", why: "“Tester” hasn't started, and this unattended run is set not to start steps: this waits for you to send it." });
+    expect(t.deliveries.at(-1)).toMatchObject({ state: "held", automatic: true, rule: "sends" });
+    expect(t.stepsStarted).toEqual([]);
+    t.run.startNotStarted = true;
+    t.m.statusFromHook({ paneId: t.ids[0], status: "working", prompted: true });
+    await t.offer(w, "start it");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.stepsStarted).toEqual([{ id: b.id, from: t.ids[0] }]);
+    t.idle(b.id, { started: true });
+    vi.advanceTimersByTime(1520);
+    expect(t.ptyOf(b.id).writes).toEqual(["|[automatic from Step 0 to Tester] start it|"]);
+    // an exited end is never resumed, nor a closed one reopened, whatever the run is set to
+    const c = await t.pane("Deployer");
+    t.run.members.add(c.id);
+    const toC = t.add(b.id, c.id);
+    t.ptyOf(c.id).exit(1);
+    t.idle(b.id);
+    t.m.statusFromHook({ paneId: b.id, status: "working", prompted: true });
+    await t.offer(toC);
+    expect(t.wireOf(toC).delivery).toMatchObject({ state: "held", why: "“Deployer” isn't running: an unattended run never reopens or resumes a workspace, so this waits for you to send it." });
+    expect(t.deliveries.at(-1)).toMatchObject({ state: "held", rule: "fails" });
+    expect(t.reopened).toEqual([]);
+    expect(ptys.filter((p) => p.session === c.id)).toHaveLength(1);
+  });
+
+  it("stops at its budget: what comes once it's spent waits for you, under the budget rule", async () => {
+    const t = await running(3, ledger([], { budget: 1 }));
+    await t.offer(t.wires[0]);
+    vi.advanceTimersByTime(150);
+    t.idle(t.ids[1]);
+    await t.offer(t.wires[1]);
+    expect(t.wireOf(t.wires[1]).delivery).toMatchObject({ state: "held", why: "Its unattended run has used its budget of 1 sends, so this waits for you." });
+    expect(t.deliveries.at(-1)).toMatchObject({ state: "held", automatic: true, rule: "budget" });
+    expect(t.ptyOf(t.ids[2]).writes).toEqual([]);
+  });
+
+  it("a count that can't be saved sends nothing: the message waits, saying why", async () => {
+    const t = await running(2, ledger([], { unsaved: "pipeline-runs.json is read-only" }));
+    await t.offer(t.wires[0]);
+    expect(t.wireOf(t.wires[0]).delivery).toMatchObject({ state: "held", why: "Its unattended run couldn't count this send (pipeline-runs.json is read-only), so this waits for you." });
+    expect(t.ptyOf(t.ids[1]).writes).toEqual([]);
+    expect(t.onDisk().wires.links[t.wires[0]].delivery.state).toBe("held");
+  });
+
+  it("never sends what was flagged: it waits, under no rule that could be turned off", async () => {
+    const t = await running(2);
+    await t.offer(t.wires[0], "used DB_PASSWORD=hunter2xx to test");
+    expect(t.wireOf(t.wires[0]).delivery).toMatchObject({ state: "held", why: expect.stringMatching(/^It was flagged \(.*\): an unattended run sends only what isn't, so it waits for you\.$/) });
+    const e = t.deliveries.at(-1)!;
+    expect(e).toMatchObject({ state: "held", automatic: true });
+    expect(e.rule).toBeUndefined();
+    expect(t.run.used).toBe(0);
+  });
+
+  it("paused: what was queued isn't pasted, your own Send still goes, an ask gate is ready for you and an automatic one holds", async () => {
+    const t = await running(2);
+    t.m.statusFromHook({ paneId: t.ids[1], status: "working", prompted: true });
+    const p = await t.offer(t.wires[0]);
+    expect(t.wireOf(t.wires[0]).delivery).toMatchObject({ id: p, state: "queued", automatic: true });
+    t.run.state = "paused";
+    expect(t.gate(t.wires[0])).toMatchObject({ state: "blocked", why: "Its pipeline's unattended run is paused, so what was sent by itself waits for you.", run: { holds: "Its pipeline's unattended run is paused" } });
+    t.idle(t.ids[1], { finished: true });
+    vi.advanceTimersByTime(150);
+    expect(t.ptyOf(t.ids[1]).writes).toEqual([]);
+    expect(t.wireOf(t.wires[0]).delivery).toMatchObject({ state: "failed", why: expect.stringMatching(/rules changed while it waited: Its pipeline's unattended run is paused/) });
+    expect(await t.d.send(t.wires[0], p, "by hand")).not.toHaveProperty("refused");
+    vi.advanceTimersByTime(150);
+    expect(t.ptyOf(t.ids[1]).writes).toEqual(["|[sent from Step 0 to Step 1] by hand|", "\r"]);
+    // what comes next while it's paused: at a gate that asks, ready and told so; at an automatic one, held
+    t.m.statusFromHook({ paneId: t.ids[0], status: "working", prompted: true });
+    await t.offer(t.wires[0], "while paused");
+    expect(t.wireOf(t.wires[0]).delivery?.state).toBe("sent");
+    expect(t.deliveries.at(-1)).toMatchObject({ state: "ready", automatic: false, why: "Its pipeline's unattended run is paused." });
+    expect(t.service.set(t.wires[0], { gate: "automatic" })).not.toHaveProperty("refused");
+    t.m.statusFromHook({ paneId: t.ids[0], status: "working", prompted: true });
+    await t.offer(t.wires[0], "automatic, while paused");
+    expect(t.wireOf(t.wires[0]).delivery).toMatchObject({ state: "held", why: "Its pipeline's unattended run is paused, so this waits for you." });
+    expect(t.run.used).toBe(1);
+  });
+
+  it("carries on with what waits once it goes again", async () => {
+    const t = await running(2, ledger([], { state: "paused" }));
+    await t.offer(t.wires[0], "while paused");
+    expect(t.deliveries.at(-1)).toMatchObject({ state: "ready" });
+    t.run.state = "running";
+    t.d.carryOn(t.wires);
+    vi.advanceTimersByTime(150);
+    expect(t.wireOf(t.wires[0]).delivery).toMatchObject({ state: "sent", automatic: true });
+    expect(t.ptyOf(t.ids[1]).writes[0]).toBe("|[automatic from Step 0 to Step 1] while paused|");
+  });
+
+  it("outside its pipeline a gate that asks waits for you, and says so", async () => {
+    const t = await running(2);
+    const other = await t.pane("Elsewhere");
+    t.idle(other.id);
+    const w = t.add(t.ids[1], other.id);
+    t.run.members.delete(t.ids[1]);
+    await t.offer(w);
+    expect(t.wireOf(w).delivery).toBeUndefined();
+    expect(t.gate(w)).toMatchObject({ state: "ready", gate: "ask" });
+    expect(t.gate(w).run).toBeUndefined();
+    expect(t.deliveries.at(-1)).toMatchObject({ wire: w, state: "ready", automatic: false });
   });
 });

@@ -7,7 +7,7 @@ import { filledFrom, titleAcross, usesSummary, type FinishFill, type MergeFill }
 import { isObj, own, put } from "../shared/landscape";
 import type { SessionInfo, StepStarted } from "../shared/types";
 import { outsideRoomSandbox } from "../shared/team/livePanes";
-import type { DeliveryEvent, DeliveryEventState } from "../shared/pipelineRuns";
+import type { DeliveryEvent, DeliveryEventState, StopRule } from "../shared/pipelineRuns";
 import {
   AUTOMATIC_HOPS,
   carriesWork,
@@ -15,9 +15,11 @@ import {
   finishPlan,
   gateOf,
   isSending,
+  LAID_DELIVERY,
   mergePlan,
   queuedRefusal,
   restoredWire,
+  runGrantOf,
   verdictRefusal,
   WIRE_BODY_MAX,
   wiresInOrder,
@@ -26,6 +28,7 @@ import {
   type FinishOutcome,
   type Gate,
   type GateContext,
+  type RunGrant,
   type SendReply,
   type SourceNote,
   type Wire,
@@ -64,10 +67,11 @@ const SANDBOX_POLL_MS = 200;
 export type FrameWire = (o: { wireId: string; wire: Wire; from: SessionInfo; to: SessionInfo; body: string; automatic: boolean }) => string;
 
 /**
- * Who finished a step: the source's agent (finish_step), a person (Finish step), or a PR merging (W16). An automatic
- * gate sends an agent's once per prompt the source took; a person's and a merge's as they come.
+ * Who finished a step: the source's agent (finish_step), a person (Finish step), or a PR merging (W16); or "run", an
+ * unattended run going on with what waits (turned on, resumed, or carrying on once the step it stopped at was
+ * answered). An automatic gate sends an agent's once per prompt the source took; the others as they come.
  */
-export type OfferOrigin = "agent" | "person" | "merge";
+export type OfferOrigin = "agent" | "person" | "merge" | "run";
 export interface OfferHow {
   origin: OfferOrigin;
   /** Why an automatic gate mustn't send this one, and it waits for a person (a merge found as the app started). */
@@ -101,6 +105,12 @@ export interface WireDeliveryOptions {
    * the other end's queue settled, as it happened; one that throws is logged and changes nothing here.
    */
   onDelivery?: (e: DeliveryEvent) => void;
+  /**
+   * Unattended runs' count (PipelineRuns.spend): one send of pipeline `pipeline`'s run counted in pipeline-runs.json
+   * before the send is written to the wire book, or why it waits instead and the stop rule that is. Left out, a run
+   * covering a wire (GateContext.runGrant) sends nothing by itself.
+   */
+  runs?: { spend(pipeline: string): { refused: string; rule?: StopRule } | null };
   newId?: () => string;
 }
 
@@ -208,11 +218,11 @@ export class WireDelivery {
     return a;
   }
 
-  /** Tell onDelivery that wire `wireId`'s pending `pending` reached `state` carrying `body`. */
-  private told(wireId: string, w: Pick<Wire, "from" | "to">, pending: string, state: DeliveryEventState, body: string, automatic: boolean, why?: string): void {
+  /** Tell onDelivery that wire `wireId`'s pending `pending` reached `state` carrying `body`; `rule`, the stop rule a hold falls under. */
+  private told(wireId: string, w: Pick<Wire, "from" | "to">, pending: string, state: DeliveryEventState, body: string, automatic: boolean, why?: string, rule?: StopRule): void {
     if (!this.o.onDelivery) return;
     try {
-      this.o.onDelivery({ wire: wireId, from: w.from, to: w.to, pending, state, body, automatic, ...(why ? { why } : {}), at: Date.now() });
+      this.o.onDelivery({ wire: wireId, from: w.from, to: w.to, pending, state, body, automatic, ...(why ? { why } : {}), ...(rule ? { rule } : {}), at: Date.now() });
     } catch (err) {
       this.o.log(`wires: ${wireId}'s ${pending} was ${state}, and its pipeline's history wasn't told`, err);
     }
@@ -419,7 +429,7 @@ export class WireDelivery {
       const w = own(book.links, wireId);
       if (!w) return { refused: `There's no wire ${JSON.stringify(wireId)}.` };
       if (w.type !== "handoff" || w.pending || w.delivery) return { refused: "Only a handoff with nothing on it yet is counted sent as it's laid out." };
-      return { book: withWire(book, wireId, { ...w, delivery: { id: `laid-${randomBytes(4).toString("hex")}`, state: "sent", at: Date.now(), why } }) };
+      return { book: withWire(book, wireId, { ...w, delivery: { id: `${LAID_DELIVERY}${randomBytes(4).toString("hex")}`, state: "sent", at: Date.now(), why } }) };
     });
   }
 
@@ -545,7 +555,11 @@ export class WireDelivery {
     return p ? `${p.epoch}:${p.seq}` : null;
   }
 
-  /** Pending `pendingId` has come to wire `wireId`: sent now if its gate is automatic and every guard holds, else held saying why. */
+  /**
+   * Pending `pendingId` has come to wire `wireId`: sent now when its gate is automatic, or an unattended run going covers
+   * it, and every guard holds; else held saying why. At a gate that asks with no run going, it's ready for a person.
+   * A run's send is counted against its budget (runs.spend) before anything is written to the wire book.
+   */
   private automatic(wireId: string, pendingId: string, how: OfferHow, prompt: string | null): void {
     const state = this.o.store.wires();
     if (!state.book) return; // the gate shows the book can't be read; a person sends it once it can
@@ -553,37 +567,78 @@ export class WireDelivery {
     if (!w?.pending || w.pending.id !== pendingId) return;
     const ctx = this.o.context(state.book);
     const gate = gateOf(wireId, w, ctx);
-    if (gate.gate !== "automatic") return;
+    const run = runGrantOf(w, ctx);
+    if (gate.gate !== "automatic" && !run) return this.readyForYou(wireId, w);
+    if (run?.holds) return gate.gate === "automatic" ? this.hold(wireId, pendingId, `${run.holds}, so this waits for you.`) : this.readyForYou(wireId, w, `${run.holds}.`);
     // one at a time: an earlier one's record isn't written over while it's on its way, whatever its gate shows
     if (isSending(w)) return void this.waiting.set(wireId, { pendingId, how, prompt });
-    const why = this.heldWhy(wireId, w, gate, ctx, how, prompt);
-    if (why) return this.hold(wireId, pendingId, why);
-    const go = this.prepare(wireId, pendingId, w.pending.body, { automatic: true });
-    if ("refused" in go) return this.hold(wireId, pendingId, go.refused);
+    const held = this.heldWhy(wireId, w, gate, ctx, how, prompt, run);
+    if (held) return this.hold(wireId, pendingId, held.why, held.rule);
+    if (run) {
+      const spent = this.o.runs ? this.o.runs.spend(run.pipeline) : { refused: "Unattended runs can't be counted here", rule: "sends" as const };
+      if (spent) return this.hold(wireId, pendingId, `${spent.refused}, so this waits for you.`, spent.rule);
+    }
+    const go = this.prepare(wireId, pendingId, w.pending.body, { automatic: true, run: !!run, startPlanned: !!run?.startNotStarted });
+    if ("refused" in go) return this.hold(wireId, pendingId, go.refused, "sends");
     if (prompt) this.fired.set(wireId, prompt);
     void this.deliver(go);
   }
 
-  /** Why an automatic gate doesn't send what's waiting (docs/landscape-wires.md, section 4), or null when it may. */
-  private heldWhy(wireId: string, w: Wire, gate: Gate, ctx: GateContext, how: OfferHow, prompt: string | null): string | null {
+  /**
+   * Why an automatic gate, or the run covering wire `wireId` (`run`), doesn't send what's waiting (docs/landscape-wires.md,
+   * section 4), and the stop rule that is for a run (none: it always stops one); null when it may. A run sends past the
+   * hop count (its budget and round limits bound it), and may start a step not started when it's set to; it never
+   * reopens or resumes a workspace, and never sends what was flagged.
+   */
+  private heldWhy(wireId: string, w: Wire, gate: Gate, ctx: GateContext, how: OfferHow, prompt: string | null, run: RunGrant | null): { why: string; rule?: StopRule } | null {
     const a = ctx.end(w.from);
     const b = ctx.end(w.to);
-    if (how.hold) return how.hold;
-    if (gate.state === "blocked") return `It came while this wire was blocked (${gate.why ?? "blocked"}), so it waits for you.`;
-    if (gate.state !== "ready" || !a || !b) return "It isn't ready to send, so it waits for you.";
-    if (w.pending!.flags.length) return `It was flagged (${w.pending!.flags.join("; ")}): an automatic gate sends only what isn't, so it waits for you.`;
-    if (b.where === "planned") return `“${b.title}” hasn't started: an automatic gate never starts a workspace, so this waits for you to send it.`;
-    if (b.where !== "running") return `“${b.title}” isn't running: an automatic gate never reopens a workspace, so this waits for you to send it.`;
-    if ((own(ctx.notes, w.from)?.hops ?? 0) >= AUTOMATIC_HOPS) return `${AUTOMATIC_HOPS} automatic sends in a row led to “${a.title}”: the next one waits for you.`;
-    // counted where they arrive, so no source's prompts, real or not, keep one wire sending by itself
-    if ((own(ctx.notes, w.to)?.hops ?? 0) >= AUTOMATIC_HOPS) return `${AUTOMATIC_HOPS} automatic sends in a row reached “${b.title}”: the next one waits for you.`;
-    if (how.origin === "agent" && !prompt) return `“${a.title}” isn't running, so which prompt this answers can't be told: it waits for you.`;
-    if (how.origin === "agent" && this.fired.get(wireId) === prompt) return `“${a.title}” finished again without a new prompt since this wire last sent by itself: an automatic gate sends once per prompt, so this waits for you.`;
+    const by = run ? "an unattended run" : "an automatic gate";
+    if (how.hold) return { why: how.hold, rule: "sends" };
+    if (gate.state === "blocked") return { why: `It came while this wire was blocked (${gate.why ?? "blocked"}), so it waits for you.`, rule: gate.atLimit ? "rounds" : "sends" };
+    if (gate.state !== "ready" || !a || !b) return { why: "It isn't ready to send, so it waits for you.", rule: "sends" };
+    if (w.pending!.flags.length) return { why: `It was flagged (${w.pending!.flags.join("; ")}): ${by} sends only what isn't, so it waits for you.` };
+    if (b.where === "planned" && !run?.startNotStarted)
+      return { why: run ? `“${b.title}” hasn't started, and this unattended run is set not to start steps: this waits for you to send it.` : `“${b.title}” hasn't started: an automatic gate never starts a workspace, so this waits for you to send it.`, rule: "sends" };
+    if (b.where !== "running" && b.where !== "planned") return { why: `“${b.title}” isn't running: ${by} never ${run ? "reopens or resumes" : "reopens"} a workspace, so this waits for you to send it.`, rule: "fails" };
+    if (!run) {
+      if ((own(ctx.notes, w.from)?.hops ?? 0) >= AUTOMATIC_HOPS) return { why: `${AUTOMATIC_HOPS} automatic sends in a row led to “${a.title}”: the next one waits for you.` };
+      // counted where they arrive, so no source's prompts, real or not, keep one wire sending by itself
+      if ((own(ctx.notes, w.to)?.hops ?? 0) >= AUTOMATIC_HOPS) return { why: `${AUTOMATIC_HOPS} automatic sends in a row reached “${b.title}”: the next one waits for you.` };
+    }
+    if (how.origin === "agent" && !prompt) return { why: `“${a.title}” isn't running, so which prompt this answers can't be told: it waits for you.`, rule: "sends" };
+    if (how.origin === "agent" && this.fired.get(wireId) === prompt) return { why: `“${a.title}” finished again without a new prompt since this wire last sent by itself: ${by} sends once per prompt, so this waits for you.`, rule: "sends" };
     return null;
   }
 
-  /** An automatic gate didn't send pending `pendingId`: it waits for a person, and says why. */
-  private hold(wireId: string, pendingId: string, why: string): void {
+  /** Pending on wire `wireId` (`w`) waits at a gate that asks for a person: told so, with `why` when something else holds it. */
+  private readyForYou(wireId: string, w: Wire, why?: string): void {
+    if (w.pending) this.told(wireId, w, w.pending.id, "ready", w.pending.body, false, why);
+  }
+
+  /**
+   * What waits on wires `ids` goes by itself now, as each one's gate and the run covering it allow (automatic): a run
+   * turned on, resumed, or carrying on once the step it stopped at was answered. What's on its way, or may have arrived
+   * already, is left for its own end to settle. A wire whose gate fails holds what waits, saying why.
+   */
+  carryOn(ids: readonly string[]): void {
+    const book = this.o.store.wires().book;
+    if (!book) return void this.o.log("wires: a run couldn't carry on, as the wires can't be read", new Error(this.o.store.wires().refused ?? "unreadable"));
+    for (const id of ids) {
+      const w = own(book.links, id);
+      if (!w?.pending || isSending(w) || !carriesWork(w.type)) continue;
+      if (w.delivery?.id === w.pending.id && w.delivery.state === "unconfirmed") continue;
+      try {
+        this.automatic(id, w.pending.id, { origin: "run" }, null);
+      } catch (err) {
+        this.o.log(`wires: a run carrying on with ${w.pending.id} on ${id} failed`, err);
+        this.hold(id, w.pending.id, `Its gate failed as its run carried on (${message(err)}), so it waits for you.`, "sends");
+      }
+    }
+  }
+
+  /** An automatic gate, or a run, didn't send pending `pendingId`: it waits for a person, and says why (`rule`: the stop rule that is). */
+  private hold(wireId: string, pendingId: string, why: string, rule?: StopRule): void {
     let held: Wire | null = null;
     const r = this.o.store.editWires((book) => {
       const w = own(book.links, wireId);
@@ -593,7 +648,7 @@ export class WireDelivery {
     });
     const h = held as Wire | null;
     if ("refused" in r) this.o.log(`wires: ${wireId}'s automatic gate didn't send ${pendingId} (${why}), and that couldn't be written down`, new Error(r.refused));
-    else if (h?.pending) this.told(wireId, h, pendingId, "held", h.pending.body, true, why);
+    else if (h?.pending) this.told(wireId, h, pendingId, "held", h.pending.body, true, why, rule);
   }
 
   /** How stopped session `id` would be started: an exited pane resumed in place, a closed one reopened, a not-started step started. Null when it's running. */
@@ -613,7 +668,7 @@ export class WireDelivery {
     wireId: string,
     pendingId: string,
     body: unknown,
-    how: { automatic: boolean; again?: boolean; start?: boolean; call?: UntakenWireCall },
+    how: { automatic: boolean; run?: boolean; startPlanned?: boolean; again?: boolean; start?: boolean; call?: UntakenWireCall },
   ): Go | { refused: string; start?: "resume" | "reopen" } {
     const fileRefused = this.o.store.wiresWriteRefusal();
     if (fileRefused) return { refused: fileRefused };
@@ -627,7 +682,8 @@ export class WireDelivery {
     const ctx = this.o.context(state.book);
     const refused = sendRefusal(wireId, w, pendingId, ctx, !!how.again) ?? bodyRefusal(body);
     if (refused) return { refused };
-    const start = how.automatic ? null : this.howToStart(w.to, ctx);
+    // by itself, only a run set to start steps starts one; nothing by itself reopens or resumes a workspace
+    const start = how.automatic ? (how.startPlanned && this.howToStart(w.to, ctx) === "start" ? "start" : null) : this.howToStart(w.to, ctx);
     // a person's Send starts a not-started step without asking: it has no conversation to reread, so nothing to cost
     if (start && start !== "start" && !how.start) {
       const b = ctx.end(w.to);
@@ -644,7 +700,8 @@ export class WireDelivery {
       const counted = !how.again && countedFor(cur, pendingId);
       const rounds = cur.rounds && !counted ? { ...cur.rounds, used: cur.rounds.used + 1 } : cur.rounds;
       const notes = { ...book.notes };
-      const hops = how.automatic ? Math.max(own(book.notes, cur.to)?.hops ?? 0, own(book.notes, cur.from)?.hops ?? 0) + 1 : 0;
+      // a run's send starts the count again: its budget and round limits bound it, not the hop count
+      const hops = how.automatic && !how.run ? Math.max(own(book.notes, cur.to)?.hops ?? 0, own(book.notes, cur.from)?.hops ?? 0) + 1 : 0;
       put(notes, cur.to, { ...own(book.notes, cur.to), hops });
       const pending: WirePending = { ...cur.pending, id, body: text, ...(how.again ? { at } : {}) };
       return { book: { ...withWire(book, wireId, { ...cur, pending, delivery: deliveryOf(go, "queued"), ...(rounds ? { rounds } : {}) }), notes } };

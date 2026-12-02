@@ -38,6 +38,7 @@ import {
   type GateContext,
   type KeptEntries,
   type MergeView,
+  type RunGrant,
   type Wire,
   type WireBook,
   type WireEnd,
@@ -128,6 +129,8 @@ export interface WireServiceOptions {
   merges?: { view(w: Wire, source: WireEnd | null): MergeView | null };
   /** Wire `id` began waiting for its source's pull request to merge (made so, or set so): the merge watch records its source's repository. */
   onWaiting?: (id: string) => void;
+  /** Unattended runs (PipelineRuns.grant): the run whose pipeline holds a wire, which the gates go by. Left out, none. */
+  runs?: { grant(w: Pick<Wire, "from" | "to">): RunGrant | null };
 }
 
 /**
@@ -251,18 +254,31 @@ export class WireService {
 
   /** Remove a wire, whatever state it's in. It can be restored for a while (restore). */
   remove(idRaw: unknown): WireReply {
-    const id = String(idRaw ?? "");
+    return this.take(String(idRaw ?? ""), null);
+  }
+
+  /**
+   * Take away wire `id` that main made itself and is now taking back (a pipeline edit's Apply rolled back or undone),
+   * while it still runs between `made`'s ends as that type. No Undo of the removal is held: putting it back would only
+   * make again what's being taken back.
+   */
+  unmake(id: string, made: Pick<Wire, "from" | "to" | "type">): WireReply {
+    return this.take(id, made);
+  }
+
+  private take(id: string, made: Pick<Wire, "from" | "to" | "type"> | null): WireReply {
     let taken: Wire | undefined;
     const reply = this.o.store.editWires((book) => {
       taken = own(book.links, id);
       if (!taken) return { refused: `There's no wire ${JSON.stringify(id)}.` };
+      if (made && (taken.from !== made.from || taken.to !== made.to || taken.type !== made.type)) return { refused: "That wire has been moved or changed since." };
       const links = { ...book.links };
       delete links[id];
       return { book: { ...book, links } };
     });
     if ("refused" in reply) return reply;
     // a newer removal under the same id goes to the back of the queue
-    this.undo.set(`removed:${id}`, { kind: "removed", wire: taken!, at: Date.now() });
+    if (!made) this.undo.set(`removed:${id}`, { kind: "removed", wire: taken!, at: Date.now() });
     try {
       this.o.delivery?.withdraw(id, taken!);
     } catch (err) {
@@ -949,6 +965,7 @@ export class WireService {
       return made;
     };
     const merges = this.o.merges;
+    const runs = this.o.runs;
     return {
       end,
       links: book.links,
@@ -957,6 +974,7 @@ export class WireService {
       fileRefusal: this.o.store.wiresWriteRefusal(),
       ...(this.o.roomsKnown && !this.o.roomsKnown() ? { roomsUnknown: ROOMS_STARTING } : {}),
       ...(merges ? { mergeView: (w: Wire) => merges.view(w, end(w.from)) } : {}),
+      ...(runs ? { runGrant: (w: Pick<Wire, "from" | "to">) => runs.grant(w) } : {}),
     };
   }
 }

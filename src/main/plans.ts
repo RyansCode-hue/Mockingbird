@@ -6,7 +6,7 @@ import { samePath } from "./handlers";
 import { expandHome } from "./store";
 import { holdsPrivateKey } from "./team/artifactStore";
 import { TICKET_TOOL } from "./ticketToolSchemas";
-import { REDACTED, redactSecrets } from "./wirePrompt";
+import { REDACTED, redactSecrets, sentFrom } from "./wirePrompt";
 import { WIRE_TOOL } from "./wireToolSchemas";
 import type { LayOutDeps, WireService } from "./wires";
 import { isObj } from "../shared/landscape";
@@ -64,6 +64,8 @@ export interface PlanLayOutDeps {
   addTerminal(agent: SessionInfo, as: { title: string; command: string }): Promise<SessionInfo>;
   /** A handoff Lay out sent as its step's own prompt, counted sent (WireDelivery.countSent). */
   countSent(wire: string, why: string): WireReply;
+  /** Its steps came from this Orchestrator's plan (PipelineRuns.recordOrigin): said once they and their wires are made. */
+  recordOrigin?(ofSession: string, ticket: string | null): void;
 }
 
 /** What an Orchestrator's start needs (templates:layOut with a template whose first step is one). */
@@ -723,9 +725,12 @@ export class Plans {
       const r = this.o.wires.add(endId(p.wire.from), endId(p.wire.to), p.wire.type, settingsOf(p.wire, p.gate));
       if ("refused" in r) return undo(`${label(p.wire)} was refused: ${r.refused}`);
       wires.push(r.id!);
-      if (!p.sentByLayOut) continue;
+      if (!p.sentByLayOut && !p.withPlan) continue;
       // counted sent as it's made: a finish before its step starts can't ready a send of what goes as the step's prompt
-      const sent = d.countSent(r.id!, `Lay out sent it: “${nameOf(p.wire.to)}” starts with its prompt from the plan.`);
+      const why = p.sentByLayOut
+        ? `Approved with the plan: “${nameOf(p.wire.to)}” starts with its prompt from the plan.`
+        : `Approved with the plan: it goes as “${nameOf(p.wire.to)}”'s prompt, which it starts with once its other handoff is sent.`;
+      const sent = d.countSent(r.id!, why);
       if ("refused" in sent) return undo(`${label(p.wire)} couldn't be counted sent, so its gate could send it again: ${sent.refused}`);
     }
     // terminals last, once every wire is made: a command runs as its terminal is made, so nothing may be refused after
@@ -784,6 +789,11 @@ export class Plans {
         else wires.push(r.id!);
       }
     }
+    try {
+      d.recordOrigin?.(me.id, ticketOfSession(me));
+    } catch (err) {
+      this.o.log(`plans: laying out ${id}, where its pipeline came from couldn't be kept`, err);
+    }
     const waiting = layout.steps.filter((p) => !p.starts && !p.terminal).map((p) => `“${p.step.name}”`);
     const startedNames = layout.steps.filter((p) => p.starts && started.includes(idOf.get(p.step.key)!)).map((p) => `“${p.step.name}”`);
     this.tell(
@@ -791,7 +801,8 @@ export class Plans {
       `[Mockingbird: the user laid out your plan${this.forTickets(held)}, as they read and edited it. ` +
         `${startedNames.length ? `${startedNames.join(", ")} started with ${startedNames.length === 1 ? "its" : "their"} prompt${startedNames.length === 1 ? "" : "s"}` : "No step started"}` +
         `${waiting.length ? `; ${waiting.join(", ")} ${waiting.length === 1 ? "waits" : "wait"} for ${waiting.length === 1 ? "its" : "their"} handoff` : ""}. ` +
-        `What you handed them went as their prompts, so don't call ${MCP_SERVER} ${WIRE_TOOL.finishStep} for it. Create nothing yourself; propose another plan only if the user asks.]`
+        `${waiting.length ? `A handoff from another step goes when that step finishes: an automatic gate sends it, and at a gate that asks it waits for the user, where ${sentFrom("that step's pane")}. ` : ""}` +
+        `What you handed them went with the plan, as their prompts, so don't call ${MCP_SERVER} ${WIRE_TOOL.finishStep} for it. Create nothing yourself; propose another plan only if the user asks.]`
     );
     // a plan proposed while this one was open is held next
     if (Object.values(this.data).some((p) => p.waitsFor === id)) {
