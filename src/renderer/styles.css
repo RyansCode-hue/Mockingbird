@@ -4875,6 +4875,9 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .pv-mf-note { font: 400 11.5px/1.45 var(--ui); color: var(--text-3); }
 .pv-mf-text { box-sizing: border-box; width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border-radius: 9px; font: 400 12px/1.45 var(--ui); }
 .pv-mf-in { box-sizing: border-box; width: 100%; padding: 6px 10px; border-radius: 8px; font: 400 12.5px var(--ui); }
+.pv-budget, .pv-mf-text, .pv-mf-in { border: 1px solid var(--line-btn); background: var(--fill-subtle); color: var(--text-1); outline: none; }
+.pv-budget:focus, .pv-mf-text:focus, .pv-mf-in:focus { border-color: var(--focus-ring); }
+.pv-budget[aria-invalid="true"] { border-color: var(--red); }
 .pv-mf-row { display: flex; align-items: center; gap: 8px; font: 400 12px var(--ui); color: var(--text-2); }
 .pv-mf-row > span { flex-shrink: 0; width: 48px; }
 .pv-mf-row .mb-select { flex: 1; min-width: 0; }
