@@ -127,10 +127,10 @@ export type Activity =
 export type ActivityKind = Activity["kind"];
 /**
  * What happened to a pipeline's unattended run: turned on (`budget`), paused, resumed by a person, turned off, stopped
- * for a person (`why`, at `step`), carried on by itself once the step it stopped at was answered, or paused as
- * Mockingbird started with it going.
+ * for a person (`why`, at `step`), carried on by itself once the step it stopped at was answered, paused as
+ * Mockingbird started with it going, or left stopped after a person recovered `step` (`why`).
  */
-export const RUN_ACTIVITIES = ["started", "paused", "resumed", "stopped", "stalled", "carried", "restarted"] as const;
+export const RUN_ACTIVITIES = ["started", "paused", "resumed", "stopped", "stalled", "carried", "restarted", "notResumed"] as const;
 export type RunActivity = (typeof RUN_ACTIVITIES)[number];
 /** A person's recovery of a step: Retry, Re-run from here, Skip and continue, Replace step with…, Run again on another ticket. */
 export const RECOVERIES = ["retried", "reran", "skipped", "replaced", "ranAgain"] as const;

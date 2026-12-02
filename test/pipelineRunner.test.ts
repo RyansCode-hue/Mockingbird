@@ -325,21 +325,28 @@ describe("recovering a step", () => {
     return t;
   }
 
-  it("Retry: a fresh conversation in its folder, told its start prompt and handoff again, with its wires; the run stays stopped", async () => {
+  it("Retry: a fresh conversation in its folder, told its start prompt and handoff again, with its wires; the run it stopped goes on", async () => {
     const t = failed();
+    t.carried.length = 0;
     const r = await t.runner.retry("pipe-a", "b", "retry");
     expect(t.freshly).toEqual([{ from: "b", agent: "claude", model: null, prompt: `Review the parser.\n\n[from the wire ${t.ab}] The parser is done.` }]);
-    expect(r).toMatchObject({ did: "fresh", step: { id: "fresh1" } });
+    expect(r).toMatchObject({ did: "fresh", step: { id: "fresh1" }, run: { resumed: true } });
     expect(t.links[t.ab].to).toBe("fresh1");
-    expect(t.run()!.state).toBe("stalled");
-    expect(t.runs.get("pipe-a").activity[0]).toMatchObject({ kind: "recovered", did: "retried", step: "b", as: "fresh1" });
+    expect(t.run()!.state).toBe("running");
+    expect(t.carried).toEqual([[t.ab, t.bc]]);
+    expect(t.runs.get("pipe-a").activity.slice(0, 2)).toEqual([
+      expect.objectContaining({ kind: "run", did: "resumed" }),
+      expect.objectContaining({ kind: "recovered", did: "retried", step: "b", as: "fresh1" }),
+    ]);
   });
 
-  it("Re-run from here: retried, then the run goes on", async () => {
+  it("Re-run from here: retried, then the run goes on; it differs from Retry only in how its Activity names it", async () => {
     const t = failed();
     const r = await t.runner.retry("pipe-a", "b", "rerun");
-    expect(r.said).toMatch(/Its unattended run goes on\.$/);
+    expect(r.run).toEqual({ resumed: true });
+    expect(r.said).not.toMatch(/unattended run/);
     expect(t.run()!.state).toBe("running");
+    expect(t.runs.get("pipe-a").activity[1]).toMatchObject({ kind: "recovered", did: "reran" });
   });
 
   it("Retry starts a step that didn't start with its own prompt, and refuses one that's running or one with nothing kept to tell it", async () => {
@@ -357,19 +364,21 @@ describe("recovering a step", () => {
 
   it("Skip and continue: finished with your summary as your Finish step does, and the run goes on", async () => {
     const t = failed();
-    expect(await t.runner.skip("pipe-a", "b", "Skip the review: it was reviewed by hand.")).toEqual({ steps: [], redacted: 0 });
+    expect(await t.runner.skip("pipe-a", "b", "Skip the review: it was reviewed by hand.")).toEqual({ steps: [], redacted: 0, run: { resumed: true } });
     expect(t.calls).toEqual(["finish b Skip the review: it was reviewed by hand."]);
     expect(t.run()!.state).toBe("running");
     expect(t.runs.get("pipe-a").activity.find((x) => x.kind === "recovered")).toMatchObject({ did: "skipped", step: "b" });
     await expect(t.runner.skip("pipe-a", "b", " ")).rejects.toThrow(/Say what the next steps should be told/);
   });
 
-  it("Replace step with…: the same agent on another model in place, another agent as a fresh session told what it was told", async () => {
+  it("Replace step with…: the same agent on another model in place, another agent as a fresh session told what it was told; the run it stopped goes on", async () => {
     const t = failed();
-    expect(await t.runner.replace("pipe-a", "b", { model: "opus" })).toMatchObject({ did: "restarted" });
+    expect(await t.runner.replace("pipe-a", "b", { model: "opus" })).toMatchObject({ did: "restarted", run: { resumed: true } });
+    expect(t.run()!.state).toBe("running");
     expect(t.calls).toEqual(['setModel b {"model":"opus"}']);
     const r = await t.runner.replace("pipe-a", "b", { agent: "codex", model: "gpt-5.5" });
-    expect(r).toMatchObject({ did: "fresh", step: { id: "fresh1", agent: "codex" } });
+    // the run is going already: there was nothing to carry on
+    expect(r).toMatchObject({ did: "fresh", step: { id: "fresh1", agent: "codex" }, run: null });
     expect(t.freshly).toEqual([{ from: "b", agent: "codex", model: "gpt-5.5", prompt: `Review the parser.\n\n[from the wire ${t.ab}] The parser is done.` }]);
     await expect(t.runner.replace("pipe-a", "fresh1", {})).rejects.toThrow(/Say the agent, model or effort/);
     // a step not started has its spec edited
@@ -377,6 +386,70 @@ describe("recovering a step", () => {
     t.link("c", "d");
     expect(await t.runner.replace("pipe-a", "d", { agent: "codex" })).toMatchObject({ did: "edited" });
     expect(t.calls.at(-1)).toBe('editStep d {"agent":"codex"}');
+  });
+
+  it("a recovery leaves a run you paused paused, and says so in its reply and its Activity", async () => {
+    const t = failed();
+    t.runner.pause("pipe-a");
+    t.carried.length = 0;
+    const why = "Its unattended run is paused: it goes on once you resume it";
+    expect((await t.runner.retry("pipe-a", "b", "retry")).run).toEqual({ resumed: false, why });
+    expect(t.run()!.state).toBe("paused");
+    expect(t.carried).toEqual([]);
+    expect(t.runs.get("pipe-a").activity[0]).toMatchObject({ kind: "run", did: "notResumed", why, step: "b" });
+    expect(t.onDisk().pipelines["pipe-a"].log.some((a: { did?: string }) => a.did === "notResumed")).toBe(true);
+  });
+
+  it("a recovery of another step leaves a run stopped for a step that still needs you; one at either end of the wire it stopped at carries it on", async () => {
+    const t = failed();
+    // stopped for Reviewer: skipping Deployer leaves it stopped
+    const other = await t.runner.skip("pipe-a", "c", "Deployed by hand.");
+    expect(other).toMatchObject({ run: { resumed: false, why: "Its unattended run stopped for “Reviewer”, which still needs you: it goes on once that's dealt with, or once you resume it" } });
+    expect(t.run()!.state).toBe("stalled");
+    expect(t.runs.get("pipe-a").activity[0]).toMatchObject({ kind: "run", did: "notResumed", step: "c" });
+    // stopped at the wire Reviewer → Deployer: Deployer is one of its ends
+    const u = setup();
+    u.runner.run("pipe-a", ON);
+    u.runner.delivered(u.event("failed", { why: "The paste didn't take." }));
+    expect(u.run()).toMatchObject({ state: "stalled", stalled: { step: "c", wire: u.bc } });
+    expect(await u.runner.skip("pipe-a", "b", "Reviewed by hand.")).toMatchObject({ run: { resumed: true } });
+    expect(u.run()!.state).toBe("running");
+  });
+
+  it("a resume refused, or one that couldn't be saved, is answered with why and kept in its Activity, never only logged", async () => {
+    const t = setup();
+    t.runner.run("pipe-a", ON);
+    for (let i = 0; i < ON.budget; i++) expect(t.runs.spend("pipe-a")).toBeNull();
+    t.runs.stepStarted("b", "Review the parser.");
+    t.status(t.b, "dead", { exitCode: 1 });
+    const spent = await t.runner.skip("pipe-a", "b", "Reviewed by hand.");
+    expect(spent).toMatchObject({ run: { resumed: false, why: "Its unattended run didn't go on: Its budget of 3 sends is spent: turn Run unattended on again with a new budget" } });
+    expect(t.run()!.state).toBe("stalled");
+    expect(t.runs.get("pipe-a").activity[0]).toMatchObject({ kind: "run", did: "notResumed", step: "b", why: expect.stringMatching(/budget of 3 sends is spent/) });
+
+    // pipeline-runs.json can't be written: the resume is refused (it must be saved to count), said and kept in memory
+    const u = setup();
+    u.runner.run("pipe-a", ON);
+    u.runs.stepStarted("b", "Review the parser.");
+    u.status(u.b, "dead", { exitCode: 1 });
+    fs.rmSync(u.file);
+    fs.mkdirSync(u.file);
+    const r = await u.runner.skip("pipe-a", "b", "Reviewed by hand.");
+    expect(r).toMatchObject({ run: { resumed: false, why: expect.stringMatching(/^Its unattended run didn't go on: Its unattended run wasn't resumed: Pipeline history couldn't be saved/) } });
+    expect(u.run()!.state).toBe("stalled");
+    expect(u.runs.get("pipe-a").activity[0]).toMatchObject({ kind: "run", did: "notResumed", step: "b" });
+    expect(u.logged.some((l) => l.includes("is in its Activity only until Mockingbird quits"))).toBe(true);
+  });
+
+  it("a recovery with no run, or a run turned off, answers no run", async () => {
+    const t = setup();
+    t.runs.stepStarted("b", "Review the parser.");
+    t.status(t.b, "dead", { exitCode: 1 });
+    expect(await t.runner.skip("pipe-a", "b", "Reviewed by hand.")).toEqual({ steps: [], redacted: 0, run: null });
+    t.runner.run("pipe-a", ON);
+    t.runner.stop("pipe-a");
+    expect((await t.runner.replace("pipe-a", "b", { model: "opus" })).run).toBeNull();
+    expect(t.runs.get("pipe-a").activity.some((a) => a.kind === "run" && a.did === "notResumed")).toBe(false);
   });
 
   it("Run again on another ticket: the pipeline as a template, laid out in that ticket's area, made for it", async () => {

@@ -435,6 +435,11 @@ export class PipelineRuns {
     }, true);
   }
 
+  /** A person recovered step `step` and pipeline `idRaw`'s run stays stopped, for `why`: kept in its Activity for the view to say. */
+  notResumed(idRaw: unknown, step: string, why: string): RunReply {
+    return this.changeRun(idRaw, "kept", (record) => withActivity(record, { kind: "run", at: this.now(), did: "notResumed", why, step }));
+  }
+
   /** Turn pipeline `idRaw`'s run off: its count stays to be read, and nothing sends by itself. */
   stopRun(idRaw: unknown): RunReply {
     return this.changeRun(idRaw, "turned off", (record) => {

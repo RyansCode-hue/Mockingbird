@@ -561,6 +561,20 @@ describe("the UI preview's stand-in", () => {
     expect(await pipelinesApi(() => {}, new URLSearchParams("pipes=empty")).pipelinesList()).toEqual({ pipelines: [], problems: [] });
     expect(await pipelinesApi(() => {}, new URLSearchParams("pipes=broken")).pipelinesList()).toEqual({ pipelines: [], problems: [expect.stringMatching(/can't be read/)] });
   });
+
+  it("answers each recovery with what became of the run, as main's runner does", async () => {
+    const stalled = pipelinesApi(() => {}, new URLSearchParams("pipeRun=stalled"));
+    const id = (await stalled.pipelinesList()).pipelines[0].id;
+    // stopped for UAT host: skipping another step leaves it stopped, said in Activity; retrying UAT host carries it on
+    expect(await stalled.pipelinesSkip(id, "pv-prod", "Done by hand.")).toMatchObject({ run: { resumed: false, why: expect.stringMatching(/stopped for “UAT host”, which still needs you/) } });
+    expect((await stalled.pipelinesGet(id)).activity[0]).toMatchObject({ kind: "run", did: "notResumed", step: "pv-prod" });
+    expect(await stalled.pipelinesRetry(id, "pv-uat", "retry")).toMatchObject({ run: { resumed: true } });
+    expect((await stalled.pipelinesGet(id)).summary.run).toMatchObject({ state: "running" });
+    expect(await stalled.pipelinesReplace(id, "pv-uat", { model: "opus" })).toMatchObject({ run: null });
+    const paused = pipelinesApi(() => {}, new URLSearchParams("pipeRun=paused"));
+    expect(await paused.pipelinesReplace(id, "pv-uat", { model: "opus" })).toMatchObject({ run: { resumed: false, why: "Its unattended run is paused: it goes on once you resume it" } });
+    expect(await pipelinesApi(() => {}, new URLSearchParams()).pipelinesSkip(id, "pv-uat", "Done by hand.")).toEqual({ steps: [], redacted: 0, run: null });
+  });
 });
 
 describe("registerPipelineIpc", () => {

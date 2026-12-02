@@ -17,18 +17,19 @@ import {
   type DraftApplyReply,
   type DraftCheck,
   type DraftOp,
-  type FinishOutcome,
   type LayOutReply,
   type PipelineList,
   type PipelineRenamed,
   type PipelineSummary,
   type PipelineView,
+  type RunCarriedOn,
   type RunOptions,
   type RunReply,
   type SendReadyItem,
   type SendReadyReply,
   type StepRecovered,
   type StepReplacement,
+  type StepSkipped,
   type StepView,
   type UndoApplyReply,
   type WireView,
@@ -229,6 +230,27 @@ export function pipelinesApi(emit: Emit, params: URLSearchParams): Record<string
     return changed(v, r.a);
   };
   const stepOf = (id: string, step: string) => find(id)?.steps.find((s) => s.id === step);
+  /**
+   * As main's PipelineRunner.carryOnAfter: after step `step` is recovered, a run stopped for you there (or at no step)
+   * goes on within its budget; one paused, stopped for another step, or out of budget stays so, kept in its Activity.
+   */
+  const carryOnAfter = (v: PipelineView, step: string): RunCarriedOn | null => {
+    const run = v.summary.run;
+    if (!run || run.state === "stopped" || run.state === "running") return null;
+    const other = run.state === "stalled" && run.stalled?.step && run.stalled.step !== step ? stepOf(v.summary.id, run.stalled.step) : undefined;
+    let why: string;
+    if (run.state === "paused") why = "Its unattended run is paused: it goes on once you resume it";
+    else if (other) why = `Its unattended run stopped for “${other.title}”, which still needs you: it goes on once that's dealt with, or once you resume it`;
+    else if (run.used >= run.budget) why = `Its unattended run didn't go on: Its budget of ${run.budget} sends is spent: turn Run unattended on again with a new budget`;
+    else {
+      const { stalled: _was, ...rest } = run;
+      v.summary.run = { ...rest, state: "running" };
+      changed(v, { kind: "run", at: Date.now(), did: "resumed" });
+      return { resumed: true };
+    }
+    changed(v, { kind: "run", at: Date.now(), did: "notResumed", why, step });
+    return { resumed: false, why };
+  };
   // the edit draft's History, by pipeline, as main's PipelineEdits keeps it (the Apply itself changes nothing here)
   const history = new Map<string, AppliedSummary[]>();
   let token = 0;
@@ -278,25 +300,26 @@ export function pipelinesApi(emit: Emit, params: URLSearchParams): Record<string
       s.live = "working";
       s.exitCode = null;
       const v = find(id)!;
-      if (mode === "rerun" && v.summary.run && v.summary.run.state !== "stopped") v.summary.run = { ...v.summary.run, state: "running" };
       changed(v, { kind: "recovered", at: Date.now(), step, title: s.title, did: mode === "rerun" ? "reran" : "retried" });
-      return { step: { id: step, title: s.title } as never, did: "fresh", said: `“${s.title}” started again as a fresh conversation in its folder, told what it was told before, with its wires.` };
+      return { step: { id: step, title: s.title } as never, did: "fresh", said: `“${s.title}” started again as a fresh conversation in its folder, told what it was told before, with its wires.`, run: carryOnAfter(v, step) };
     },
-    pipelinesSkip: async (id: string, step: string, summary: string): Promise<FinishOutcome | { error: string }> => {
+    pipelinesSkip: async (id: string, step: string, summary: string): Promise<StepSkipped | { error: string }> => {
       const s = stepOf(id, step);
       if (!s) return err(`“${step}” isn't a step of this pipeline.`);
       if (!String(summary ?? "").trim()) return err("Say what the next steps should be told in its place.");
       s.status = "done";
-      changed(find(id)!, { kind: "recovered", at: Date.now(), step, title: s.title, did: "skipped" });
-      return { steps: [], redacted: 0 };
+      const v = find(id)!;
+      changed(v, { kind: "recovered", at: Date.now(), step, title: s.title, did: "skipped" });
+      return { steps: [], redacted: 0, run: carryOnAfter(v, step) };
     },
     pipelinesReplace: async (id: string, step: string, change: StepReplacement): Promise<StepRecovered | { error: string }> => {
       const s = stepOf(id, step);
       if (!s) return err(`“${step}” isn't a step of this pipeline.`);
       if (change?.agent) s.agent = change.agent;
       if (change?.model !== undefined) s.model = change.model;
-      changed(find(id)!, { kind: "recovered", at: Date.now(), step, title: s.title, did: "replaced" });
-      return { step: { id: step, title: s.title } as never, did: change?.agent ? "fresh" : "restarted", said: `“${s.title}” goes on with its wires.` };
+      const v = find(id)!;
+      changed(v, { kind: "recovered", at: Date.now(), step, title: s.title, did: "replaced" });
+      return { step: { id: step, title: s.title } as never, did: change?.agent ? "fresh" : "restarted", said: `“${s.title}” goes on with its wires.`, run: carryOnAfter(v, step) };
     },
     pipelinesRunAgain: async (id: string, ticket: string | { id: string }): Promise<LayOutReply | { error: string }> => {
       const v = find(id);

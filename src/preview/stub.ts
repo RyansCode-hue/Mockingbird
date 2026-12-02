@@ -52,7 +52,7 @@ import { assistantApi, openAssistantTab } from "./assistantStub";
 import { pipelinesApi } from "./pipelinesStub";
 import { kickoffAsTicket, LAY_OUT_MAX, layOutPlan, parseTemplateBody, readTemplates, roomAsked, runsPerTicket, startsAtOrchestrator, ticketedLayOutPlan, ticketLine, ticketsLine, wireSettingsOf, withTicket, type DraftShape, type LayOutReply, type LayOutRequest, type TemplateBody, type TemplateDraft, type TemplateStep, type TemplateWire } from "../shared/pipelineTemplates";
 import { checkPlan, ME as PLAN_ME, orchestratorKickoff, readShownPlan, type Plan, type PlanContext, type PlanLaidOut, type PlanView } from "../shared/plans";
-import { asOrchestrated } from "../shared/pipelineEdit";
+import { asOrchestrated, placedStep, stepPlaceOf, type StepPlace } from "../shared/pipelineEdit";
 import { boardPlan, councilPlan, laidPipeline, lanesPlan, LANES_TICKETS, pipelinePlan, runPlanAudit, ticketsPlan } from "./planAudit";
 import { runPipelineAudit } from "./pipelineAudit";
 import { runPanelAudit } from "./panelAudit";
@@ -1740,7 +1740,8 @@ const api: Record<string, (...a: any[]) => any> = {
     sessions = sessions.map((s) => (s.id === id ? { ...s, status: "idle", waitingReason: null, waitingSince: null } : s));
     sessionsChanged();
   },
-  // main's steps:edit (PipelineEdits.editStep): a not-started step's spec, a model the preview's catalog doesn't list refused
+  // main's steps:edit (PipelineEdits.editStep): a not-started step's spec, its repo and worktree placed as main places
+  // them (stepPlaceOf, placedStep, with no disk to check), a model the preview's catalog doesn't list refused
   editStep: async (id: string, edit: StepEdit) => {
     const p = planned.find((x) => x.id === id);
     if (!p || byId(id)) return err("It has started: only a step that hasn't started yet is edited");
@@ -1748,11 +1749,18 @@ const api: Record<string, (...a: any[]) => any> = {
     const offered = (await api.modelCatalog())[agent];
     if (edit.model && !offered.models.some((m: { id: string }) => m.id === edit.model)) return err(`${AGENT_NAME[agent]} on this Mac doesn't offer “${edit.model}”: pick one it lists, or leave the model out for its default.`);
     if (edit.title !== undefined && !edit.title.trim()) return err("Name the step");
-    const next: SessionInfo = { ...p, planned: { ...p.planned! } };
+    let place: StepPlace | null;
+    try {
+      place = stepPlaceOf(p, edit);
+    } catch (e) {
+      return err(e instanceof Error ? e.message : String(e));
+    }
+    const next: SessionInfo = place ? placedStep(p, place, "/Users/you") : { ...p, planned: { ...p.planned! } };
     if (edit.title !== undefined) next.title = edit.title.trim();
     if (edit.agent !== undefined) next.agent = edit.agent;
     if (edit.model !== undefined) next.model = edit.model || undefined;
     if (edit.effort !== undefined) next.effort = edit.effort || undefined;
+    if (edit.permissionMode !== undefined) next.permissionMode = edit.permissionMode && edit.permissionMode !== "default" ? edit.permissionMode : undefined;
     if (edit.prompt !== undefined) next.planned!.prompt = edit.prompt?.trim() || undefined;
     planned = planned.map((x) => (x.id === id ? next : x));
     sessionsChanged();

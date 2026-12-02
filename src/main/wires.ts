@@ -70,15 +70,19 @@ export interface LayOutDeps {
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** Whether `k` is a key an object lists ahead of the rest, in numeric order, whenever it was put there ("12345678"). */
+const indexKey = (k: string): boolean => /^(0|[1-9]\d{0,9})$/.test(k) && Number(k) < 2 ** 32 - 1;
+
 /**
  * `links` with wire `id` as `w` among them where it was made (by createdAt, then id) rather than last, so a book with a
- * wire removed and put back reads as it did before.
+ * wire removed and put back reads as it did before. An id that reads as an integer is listed first wherever it's put,
+ * so where `w` goes is decided among the rest alone.
  */
 function placedBack(links: Readonly<Record<string, Wire>>, id: string, w: Wire): Record<string, Wire> {
   const out: Record<string, Wire> = {};
   let placed = false;
   for (const [k, x] of Object.entries(links)) {
-    if (!placed && (x.createdAt > w.createdAt || (x.createdAt === w.createdAt && k > id))) {
+    if (!placed && !indexKey(k) && (x.createdAt > w.createdAt || (x.createdAt === w.createdAt && k > id))) {
       put(out, id, w);
       placed = true;
     }

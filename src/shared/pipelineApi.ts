@@ -31,11 +31,11 @@ export const PIPELINES_IPC = {
   resume: "pipelines:resume",
   /** (id) → RunReply: Run unattended turned off */
   stop: "pipelines:stop",
-  /** (id, step, "retry" | "rerun") → StepRecovered: a fresh conversation in its folder, told its start prompt and handoff again; rerun resumes the run too */
+  /** (id, step, "retry" | "rerun") → StepRecovered: a fresh conversation in its folder, told its start prompt and handoff again; its run carried on */
   retry: "pipelines:retry",
-  /** (id, step, summary) → FinishOutcome: the step finished as a person's Finish step does, its handoffs readied; the run goes on */
+  /** (id, step, summary) → StepSkipped: the step finished as a person's Finish step does, its handoffs readied; its run carried on */
   skip: "pipelines:skip",
-  /** (id, step, StepReplacement) → StepRecovered: another model in place, or another agent as a fresh session taking its wires */
+  /** (id, step, StepReplacement) → StepRecovered: another model in place, or another agent as a fresh session taking its wires; its run carried on */
   replace: "pipelines:replace",
   /** (id, ticket) → LayOutReply: the pipeline as a template, laid out again on another ticket */
   runAgain: "pipelines:runAgain",
@@ -69,12 +69,20 @@ export interface StepReplacement {
   model?: string | null;
   effort?: string | null;
 }
-/** `pipelines:retry` and `:replace`: the session that carries the step on now, how, and what to say. */
+/**
+ * What a recovery (Retry, Re-run, Skip, Replace) did to its pipeline's unattended run: carried it on within its budget,
+ * or why not (kept in its Activity too). Null when no run had stopped: none, one turned off, or one still going.
+ */
+export type RunCarriedOn = { resumed: true } | { resumed: false; why: string };
+/** `pipelines:retry` and `:replace`: the session that carries the step on now, how, what to say, and what became of its run. */
 export interface StepRecovered {
   step: SessionInfo;
   did: "started" | "fresh" | "restarted" | "edited" | "stored";
   said: string;
+  run: RunCarriedOn | null;
 }
+/** `pipelines:skip`: Finish step's answer, and once the step finished, what became of its run. */
+export type StepSkipped = Extract<FinishOutcome, { refused: string }> | (Exclude<FinishOutcome, { refused: string }> & { run: RunCarriedOn | null });
 
 /** The longest a person's name for a pipeline may be. */
 export const PIPELINE_NAME_MAX = 120;

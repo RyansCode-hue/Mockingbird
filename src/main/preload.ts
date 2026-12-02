@@ -18,6 +18,7 @@ import {
   type SendReadyItem,
   type SendReadyReply,
   type StepRecovered,
+  type StepSkipped,
   type StepReplacement,
   type UndoApplyReply,
 } from "../shared/pipelineApi";
@@ -527,7 +528,7 @@ const api = {
   /** Retry a step ("retry"), or Re-run from here ("rerun", which resumes the run too). */
   pipelinesRetry: (id: string, step: string, mode: "retry" | "rerun"): Promise<IpcResult<StepRecovered>> => ipcRenderer.invoke(PIPELINES_IPC.retry, id, step, mode),
   /** Skip and continue: the step finished with `summary`, its handoffs readied, the run going on. */
-  pipelinesSkip: (id: string, step: string, summary: string): Promise<IpcResult<FinishOutcome>> => ipcRenderer.invoke(PIPELINES_IPC.skip, id, step, summary),
+  pipelinesSkip: (id: string, step: string, summary: string): Promise<IpcResult<StepSkipped>> => ipcRenderer.invoke(PIPELINES_IPC.skip, id, step, summary),
   pipelinesReplace: (id: string, step: string, change: StepReplacement): Promise<IpcResult<StepRecovered>> => ipcRenderer.invoke(PIPELINES_IPC.replace, id, step, change),
   /** Run again on another ticket: laid out in that ticket's area. */
   pipelinesRunAgain: (id: string, ticket: string | { id: string; title?: string; description?: string }): Promise<IpcResult<LayOutReply>> => ipcRenderer.invoke(PIPELINES_IPC.runAgain, id, ticket),

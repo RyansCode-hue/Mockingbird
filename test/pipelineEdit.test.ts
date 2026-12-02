@@ -13,6 +13,7 @@ import { sameModelLine } from "../src/main/sessions";
 import { AREA_HEADER, AREA_PAD, emptyLandscape, presetSize, snapUp } from "../src/shared/landscape";
 import { PIPELINES_IPC, type AppliedSummary, type DraftApplyReply, type DraftCheck } from "../src/shared/pipelineApi";
 import { specOfStep, withFix, type AppliedHistory, type DraftFix, type DraftOp } from "../src/shared/pipelineDraft";
+import { placedStep, stepPlaceOf } from "../src/shared/pipelineEdit";
 import type { ModelCatalog, NewSessionRequest, SessionInfo } from "../src/shared/types";
 import type { WireReply } from "../src/shared/wires";
 
@@ -881,6 +882,31 @@ describe("a draft's History kept in pipeline-runs.json", () => {
       tokens.push(r.applied.token);
     }
     expect(edits.historyOf(pipe.id).map((e) => e.token)).toEqual(tokens.slice(1).reverse());
+  });
+});
+
+describe("a not-started step's place (stepPlaceOf, placedStep), as main and the UI preview both make it", () => {
+  const rec = (o: Partial<SessionInfo> = {}): SessionInfo =>
+    ({ id: "s1", title: "Docs", ticketTitle: null, repoPath: "/code/backoffice", cwd: "/code/backoffice", kind: "work", planned: { worktree: true, base: "release/2", ticketBranch: true }, ...o }) as SessionInfo;
+
+  it("moves its repo and worktree, its folder and kind with them; its base goes with its old repo and its ticket branch with its worktree", () => {
+    expect(stepPlaceOf(rec(), { title: "x" } as never)).toBeNull();
+    const infra = stepPlaceOf(rec(), { repoPath: " ~/infra " }, (p) => p.replace("~", "/home"));
+    expect(infra).toEqual({ repoPath: "/home/infra", worktree: true });
+    expect(placedStep(rec(), infra!, "/home")).toMatchObject({ repoPath: "/home/infra", cwd: "/home/infra", kind: "work", planned: { worktree: true, ticketBranch: true } });
+    expect(placedStep(rec(), infra!, "/home").planned!.base).toBeUndefined();
+    // the same repo with no worktree keeps its base, and lets its ticket branch go
+    const here = placedStep(rec(), stepPlaceOf(rec(), { worktree: false })!, "/home");
+    expect(here.planned).toEqual({ worktree: false, base: "release/2" });
+    // none: its home folder, no worktree
+    const none = placedStep(rec(), stepPlaceOf(rec(), { repoPath: null })!, "/home");
+    expect(none).toMatchObject({ repoPath: null, cwd: "/home", kind: "assistant", planned: { worktree: false } });
+    expect(rec().planned).toEqual({ worktree: true, base: "release/2", ticketBranch: true });
+  });
+
+  it("refuses a worktree with no repo, and a step working in another session's folder", () => {
+    expect(() => stepPlaceOf(rec({ repoPath: null, planned: { worktree: false } }), { worktree: true })).toThrow("A worktree needs a repo");
+    expect(() => stepPlaceOf(rec({ planned: { worktree: false, sharesWith: "s0" } }), { repoPath: "/code/infra" })).toThrow("“Docs” works in another session's folder, so its repo is that one's: it can't be given one of its own");
   });
 });
 

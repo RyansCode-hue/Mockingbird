@@ -4,7 +4,7 @@ import { isObj, own } from "../shared/landscape";
 import { pipelineTemplateOf } from "../shared/pipelineEdit";
 import { readRunOptions, stepStatus, type DeliveryEvent, type RunStall } from "../shared/pipelineRuns";
 import type { LayOutReply, LayOutRequest, DraftShape, TemplateDraft } from "../shared/pipelineTemplates";
-import type { RunReply, SendReadyItem, SendReadyReply, StepRecovered, StepReplacement } from "../shared/pipelineApi";
+import type { RunCarriedOn, RunReply, SendReadyItem, SendReadyReply, StepRecovered, StepReplacement, StepSkipped } from "../shared/pipelineApi";
 import { AGENT_KINDS, AGENT_NAME, ticketIdOf, type AgentKind, type ModelChange, type ModelSet, type SessionInfo, type SessionStatus, type StepEdit, type StepStarted } from "../shared/types";
 import type { Area } from "../shared/landscape";
 import type { FinishOutcome, WireBook } from "../shared/wires";
@@ -17,12 +17,13 @@ import type { FinishOutcome, WireBook } from "../shared/wires";
  *
  * Every stop rule is on (STOP_RULES): a step asking something (a question, a permission prompt), a step failing or
  * exiting before it finished, the budget spent, a feedback wire at its round limit, a send that fails or can't go by
- * itself. Once a person answers the step that stopped it, the run carries on by itself, within its budget; anything
- * else that stopped it waits for Resume, or a recovery that resumes it (Re-run from here, Skip and continue).
+ * itself. Once a person deals with what stopped it, the run carries on by itself, within its budget: answering the step
+ * that asked, or recovering the step it stopped at (Retry, Re-run from here, Skip and continue, Replace). A run they
+ * paused waits for Resume.
  */
 
 export interface PipelineRunnerDeps {
-  runs: Pick<PipelineRuns, "pipeline" | "startRun" | "pauseRun" | "resumeRun" | "stopRun" | "stall" | "answered" | "runOf" | "grant" | "refresh" | "recovered">;
+  runs: Pick<PipelineRuns, "pipeline" | "startRun" | "pauseRun" | "resumeRun" | "stopRun" | "notResumed" | "stall" | "answered" | "runOf" | "grant" | "refresh" | "recovered">;
   delivery: Pick<WireDelivery, "send" | "carryOn">;
   sessions: { list(): SessionInfo[]; resumable(): SessionInfo[]; planned(): SessionInfo[] };
   /** The wire book now (its notes say which steps finished), or null when it can't be read. */
@@ -234,28 +235,55 @@ export class PipelineRunner {
     return parts.join("\n\n");
   }
 
-  /** Resume pipeline `id`'s run when it's paused or stalled, for a recovery that sends on; what couldn't, said. */
-  private sendOn(id: string): string {
-    const run = this.d.runs.pipeline(id).view.summary.run;
-    if (!run || run.state === "running" || run.state === "stopped") return "";
+  /**
+   * After a person recovered `steps[0]` (carried on by the rest, when a fresh session took it over): pipeline `id`'s run,
+   * stopped for them there, goes on within its budget, as their dealing with what stopped it is all a run waits for. A
+   * run they paused, or one stopped for another step that still needs them, stays as it is; that, or a resume refused,
+   * is answered and kept in its Activity. Null when no run had stopped.
+   */
+  private carryOnAfter(id: string, steps: string[]): RunCarriedOn | null {
+    let out: RunCarriedOn;
     try {
-      this.resume(id);
-      return " Its unattended run goes on.";
+      const run = this.d.runs.pipeline(id).view.summary.run;
+      if (!run || run.state === "stopped" || run.state === "running") return null;
+      const elsewhere = run.state === "stalled" ? this.stoppedElsewhere(run.stalled, steps) : null;
+      if (run.state === "paused") out = { resumed: false, why: "Its unattended run is paused: it goes on once you resume it" };
+      else if (elsewhere) out = { resumed: false, why: `Its unattended run stopped for ${elsewhere}, which still needs you: it goes on once that's dealt with, or once you resume it` };
+      else {
+        this.resume(id);
+        return { resumed: true };
+      }
     } catch (err) {
-      return ` Its unattended run didn't go on: ${errText(err)}`;
+      out = { resumed: false, why: `Its unattended run didn't go on: ${errText(err).replace(/\.$/, "")}` };
     }
+    try {
+      const kept = this.d.runs.notResumed(id, steps[0], out.why);
+      if (kept.unsaved) this.d.log(`pipelines: ${id}'s run, left stopped after ${steps[0]} was recovered, is in its Activity only until Mockingbird quits`, new Error(kept.unsaved));
+    } catch (err) {
+      this.d.log(`pipelines: ${id}'s run, left stopped after ${steps[0]} was recovered (${out.why}), couldn't be kept in its Activity`, err);
+    }
+    return out;
+  }
+
+  /** The step stall `s` stopped for, when it's none of `steps` nor an end of the wire it names: what still needs a person. */
+  private stoppedElsewhere(s: RunStall | undefined, steps: string[]): string | null {
+    if (!s?.step) return null;
+    const w = s.wire ? own(this.d.book()?.links ?? {}, s.wire) : undefined;
+    const involved = [s.step, w?.from, w?.to];
+    return steps.some((x) => involved.includes(x)) ? null : this.titleOf(s.step);
   }
 
   /**
    * Retry step `stepRaw`: one not started is started with its own prompt; one that ran starts again as a fresh
    * conversation in its folder (never its crashed one resumed), told its recorded start prompt and handoff again, and
-   * taking its wires. "rerun" (Re-run from here) then resumes the pipeline's run, so what it finishes with goes on.
+   * taking its wires. Either way its pipeline's run then carries on (carryOnAfter), so what it finishes with goes on;
+   * "rerun" (Re-run from here) differs only in how its Activity names it.
    */
   async retry(idRaw: unknown, stepRaw: unknown, modeRaw: unknown): Promise<StepRecovered> {
     if (modeRaw !== "retry" && modeRaw !== "rerun") throw new Error('Retry is "retry" or "rerun"');
     const { p, s } = this.stepOf(idRaw, stepRaw, "retry");
     if (this.d.sessions.list().some((x) => x.id === s.id && x.status !== "dead")) throw new Error(`${quoted(s)} is running: retry it once it has stopped.`);
-    let out: StepRecovered;
+    let out: Omit<StepRecovered, "run">;
     if (s.planned) {
       const r = await this.d.start(s.id);
       out = { step: r.info, did: "started", said: `${quoted(s)} started with its prompt.${r.stageWhy ? ` ${r.stageWhy}.` : ""}` };
@@ -265,19 +293,17 @@ export class PipelineRunner {
       out = { step: next, did: "fresh", said: `${quoted(s)} started again as a fresh conversation in its folder, told what it was told before, with its wires.` };
     }
     this.d.runs.recovered(s.id, modeRaw === "rerun" ? "reran" : "retried", out.step.id !== s.id ? { as: out.step.id } : {});
-    return modeRaw === "rerun" ? { ...out, said: out.said + this.sendOn(p.id) } : out;
+    return { ...out, run: this.carryOnAfter(p.id, [s.id, out.step.id]) };
   }
 
-  /** Skip and continue: step `stepRaw` finished with `summaryRaw`, as a person's Finish step does; its pipeline's run goes on. */
-  async skip(idRaw: unknown, stepRaw: unknown, summaryRaw: unknown): Promise<FinishOutcome> {
+  /** Skip and continue: step `stepRaw` finished with `summaryRaw`, as a person's Finish step does; its pipeline's run carried on. */
+  async skip(idRaw: unknown, stepRaw: unknown, summaryRaw: unknown): Promise<StepSkipped> {
     if (typeof summaryRaw !== "string" || !summaryRaw.trim()) throw new Error("Say what the next steps should be told in its place.");
     const { p, s } = this.stepOf(idRaw, stepRaw, "skip");
     const r = await this.d.finish(s, summaryRaw);
     if ("refused" in r) return r;
     this.d.runs.recovered(s.id, "skipped");
-    const on = this.sendOn(p.id);
-    if (on.includes("didn't")) this.d.log(`pipelines: ${p.id}'s run after skipping ${s.id}`, new Error(on));
-    return r;
+    return { ...r, run: this.carryOnAfter(p.id, [s.id]) };
   }
 
   /**
@@ -290,7 +316,7 @@ export class PipelineRunner {
     const { p, s } = this.stepOf(idRaw, stepRaw, "replace");
     const agent = change.agent ?? s.agent ?? "claude";
     const models: ModelChange = { ...(change.model !== undefined ? { model: change.model } : {}), ...(change.effort !== undefined ? { effort: change.effort } : {}) };
-    let out: StepRecovered;
+    let out: Omit<StepRecovered, "run">;
     if (s.planned) {
       const info = await this.d.editStep(s.id, { ...(change.agent ? { agent: change.agent } : {}), ...models });
       out = { step: info, did: "edited", said: `${quoted(s)} will start on ${AGENT_NAME[agent]}${info.model ? ` (${info.model})` : ""}.` };
@@ -305,7 +331,7 @@ export class PipelineRunner {
       out = { step: next, did: "fresh", said: `${quoted(s)} goes on in ${AGENT_NAME[agent]}, a fresh session in its folder told what it was told before, with its wires.` };
     }
     this.d.runs.recovered(s.id, "replaced", out.step.id !== s.id ? { as: out.step.id } : {});
-    return out;
+    return { ...out, run: this.carryOnAfter(p.id, [s.id, out.step.id]) };
   }
 
   /**
