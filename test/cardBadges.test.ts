@@ -54,9 +54,9 @@ describe("the PR badge (ticket pipelines)", () => {
     expect(prBadge({ ...s, ticketId: "5102", taskGroup: "5102" }, { all, error: null })).toBeNull();
     expect(prBadge(s, { all, error: null })).toBeNull();
   });
-  it("says it couldn't read the pipelines, never a PR it read before", () => {
+  it("says it couldn't read the stages, never a PR it read before", () => {
     const all = { "5101": pipeline({ prs: [pr(88, "5101-orgDropdowns", NOW)] }) };
-    expect(prBadge(s, { all, error: "pipeline.json: EACCES: permission denied" })).toEqual({ key: "pr", text: `PR ${FAILED}`, failed: true, title: "Couldn't read the ticket pipelines: pipeline.json: EACCES: permission denied" });
+    expect(prBadge(s, { all, error: "pipeline.json: EACCES: permission denied" })).toEqual({ key: "pr", text: `PR ${FAILED}`, failed: true, title: "Couldn't read the stages: pipeline.json: EACCES: permission denied" });
   });
 });
 

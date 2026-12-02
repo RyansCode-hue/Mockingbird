@@ -543,7 +543,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     const meters = "Couldn't read the token meters: the conversation index isn't available (transcripts:sync: SQLITE_BUSY: database is locked)";
     expect(s1.badges.map((x) => x.title)).toEqual([
       "Couldn't read its changes against its base: git merge-base: fatal: Not a valid object name origin/dev",
-      "Couldn't read the ticket pipelines: ~/.mockingbird/pipeline.json: EACCES: permission denied",
+      "Couldn't read the stages: ~/.mockingbird/pipeline.json: EACCES: permission denied",
       meters,
     ]);
     expect(s1.did).toMatchObject({ text: "—", failed: true, title: "Couldn't read what it last said: the conversation index isn't available (SQLITE_CANTOPEN: unable to open database file)" });
