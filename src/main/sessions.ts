@@ -1950,9 +1950,10 @@ export class SessionManager {
 
   /**
    * Change not-started step `id`'s spec as `edit` says (PipelineEdits.editStep reads and checks it against the agents
-   * first): its name, agent, model, effort, permission mode and prompt, saved in its record, where it starts from.
-   * Refused, changing nothing, for one that has started or is starting, a teammate's, or a mode its role or its room's
-   * sandbox wouldn't take as it starts (create() asks again then).
+   * first): its name, agent, model, effort, permission mode, prompt, repo and worktree, saved in its record, where it
+   * starts from. Refused, changing nothing, for one that has started or is starting, a teammate's, a mode its role or its
+   * room's sandbox wouldn't take as it starts (create() asks again then), or a repo that isn't there, is outside its
+   * room's folders, or is another step's folder it works in.
    */
   editPlanned(id: string, edit: StepEdit): SessionInfo {
     this.ownOnly(id, "edit it");
@@ -1966,7 +1967,17 @@ export class SessionManager {
     const group = rec.taskGroup ?? null;
     const why = permissionModeRefusal(agent, mode, { role: rec.role, roomSandboxed: !!group && this.roomSandboxOff?.(group) === false });
     if (why) throw new Error(why);
+    const place = edit.repoPath !== undefined || edit.worktree !== undefined ? this.plannedPlace(rec, edit) : null;
     const next: SessionInfo = { ...rec, planned: { ...rec.planned! } };
+    if (place) {
+      next.repoPath = place.repoPath;
+      next.cwd = place.repoPath ?? os.homedir();
+      next.kind = place.repoPath ? "work" : "assistant";
+      next.planned!.worktree = place.worktree;
+      // a branch to cut from is its old repo's
+      if (place.repoPath !== rec.repoPath) delete next.planned!.base;
+      if (!place.worktree) delete next.planned!.ticketBranch;
+    }
     if (edit.title !== undefined) next.title = stepTitle(edit.title);
     if (edit.agent !== undefined) next.agent = edit.agent;
     const set = (k: "model" | "effort", v: string | null | undefined) => {
@@ -1988,6 +1999,23 @@ export class SessionManager {
     this.store.upsertSession(next);
     this.emitChanged();
     return next;
+  }
+
+  /**
+   * Where not-started step `rec` would work with `edit`'s repo and worktree, checked as planStep checks a new step's:
+   * the repo there, a worktree only in a repo, inside its room's folders. Throws why not. A step that works in another
+   * session's folder (sharesWith) has that one's repo, so it can't be given another.
+   */
+  private plannedPlace(rec: SessionInfo, edit: StepEdit): { repoPath: string | null; worktree: boolean } {
+    const step = rec.planned!;
+    if (step.sharesWith) throw new Error(`${titled(rec)} works in another session's folder, so its repo is that one's: it can't be given one of its own`);
+    const asked = edit.repoPath?.trim();
+    const repoPath = edit.repoPath !== undefined ? (asked ? expandHome(asked) : null) : rec.repoPath;
+    if (repoPath && repoPath !== rec.repoPath && !fs.existsSync(repoPath)) throw new Error(`${repoPath} isn't there`);
+    const worktree = edit.worktree !== undefined ? edit.worktree : !!repoPath && step.worktree;
+    if (worktree && !repoPath) throw new Error("A worktree needs a repo");
+    this.refuseRoomFolder(rec.taskGroup ?? rec.ticketId ?? null, repoPath ?? os.homedir());
+    return { repoPath, worktree };
   }
 
   /**

@@ -157,7 +157,8 @@ export interface StepStarted {
 /**
  * A change to a not-started step (steps:edit; main's PipelineEdits.editStep), checked as a session's start checks it.
  * Absent: as it is. A null model or effort is its agent's default; a null permission mode the default mode; a null or
- * empty prompt none.
+ * empty prompt none; a null repo none, so it starts in the home folder. `worktree`: it starts in a worktree of its own
+ * in its repo, else in the repo's checkout; left out as its repo changes, it stays as it was (never without a repo).
  */
 export interface StepEdit {
   title?: string;
@@ -166,6 +167,8 @@ export interface StepEdit {
   effort?: string | null;
   permissionMode?: PermissionMode | null;
   prompt?: string | null;
+  repoPath?: string | null;
+  worktree?: boolean;
 }
 
 /** A model and effort for any session (sessions:setModel). Absent: as it is; null: its agent's default. */
@@ -186,7 +189,8 @@ export interface ModelSet {
 /**
  * A step to insert (steps:insert): a not-started step after session `after`, ahead of session `before`, or between
  * them. Between, their handoff A→B becomes A→new→B: new→B takes A→B's settings, and A→new is a plain handoff. The step
- * goes in the area of the step it's next to, and works in a worktree of its own when that one does.
+ * goes in the area of the step it's next to, and in its repo and a worktree of its own when that one works in one,
+ * unless `repoPath` and `worktree` say otherwise.
  */
 export interface InsertStepRequest {
   after?: string | null;
@@ -196,6 +200,10 @@ export interface InsertStepRequest {
   model?: string | null;
   effort?: string | null;
   prompt?: string | null;
+  /** Its repo, null for none; left out, its neighbour's. */
+  repoPath?: string | null;
+  /** A worktree of its own in its repo; left out, as its neighbour works (never without a repo). */
+  worktree?: boolean;
 }
 
 /** A step inserted: its record, the wires made for it, and what didn't go as asked (`note`), else null. */

@@ -69,6 +69,24 @@ export interface LayOutDeps {
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/**
+ * `links` with wire `id` as `w` among them where it was made (by createdAt, then id) rather than last, so a book with a
+ * wire removed and put back reads as it did before.
+ */
+function placedBack(links: Readonly<Record<string, Wire>>, id: string, w: Wire): Record<string, Wire> {
+  const out: Record<string, Wire> = {};
+  let placed = false;
+  for (const [k, x] of Object.entries(links)) {
+    if (!placed && (x.createdAt > w.createdAt || (x.createdAt === w.createdAt && k > id))) {
+      put(out, id, w);
+      placed = true;
+    }
+    put(out, k, x);
+  }
+  if (!placed) put(out, id, w);
+  return out;
+}
+
 /** Wires removed this run that their Undo can still restore; older ones have gone for good. */
 const RESTORABLE = 50;
 
@@ -268,22 +286,9 @@ export class WireService {
     const id = String(idRaw ?? "");
     const held = this.undo.get(`removed:${id}`);
     if (held?.kind !== "removed") return { refused: "That wire can't be restored any more." };
-    const w = held.wire;
-    const reply = this.o.store.editWires((book, kept) => {
-      const refused = restoreRefusal(book, id, w, this.context(book, kept));
-      if (refused) return { refused };
-      const links = { ...book.links };
-      put(links, id, this.o.delivery ? this.o.delivery.restoring(w) : restoredWire(w));
-      return { book: { ...book, links } };
-    });
-    if ("refused" in reply) return reply;
-    this.undo.delete(`removed:${id}`);
-    try {
-      this.o.delivery?.restored(id);
-    } catch (err) {
-      this.o.log(`wires: ${id} was restored, but what waited at its gate couldn't be tried`, err);
-    }
-    return { ...reply, id };
+    const reply = this.putBack(id, held.wire, null);
+    if (!("refused" in reply)) this.undo.delete(`removed:${id}`);
+    return reply;
   }
 
   /**
@@ -334,19 +339,58 @@ export class WireService {
     const id = String(idRaw ?? "");
     const held = this.undo.get(`repointed:${id}`);
     if (held?.kind !== "repointed") return { refused: "That wire's move can't be undone any more." };
+    const reply = this.putBack(id, held.before, held.after);
+    if (!("refused" in reply)) this.undo.delete(`repointed:${id}`);
+    return reply;
+  }
+
+  /**
+   * Put wire `id` back as `before`, a record main held itself (a pipeline edit's Apply rolled back or undone,
+   * PipelineEdits), never one a window supplies: with `after`, a move undone as unrepoint undoes one; without, a removal
+   * undone as restore puts one back. The wire's own Undo of that move or removal, while still held, goes with it.
+   */
+  revert(id: string, before: Wire, after: { from: string; to: string } | null): WireReply {
+    const reply = this.putBack(id, before, after);
+    if ("refused" in reply) return reply;
+    const key = after ? `repointed:${id}` : `removed:${id}`;
+    const held = this.undo.get(key);
+    if (held?.kind === "removed" || (held?.kind === "repointed" && after && held.after.from === after.from && held.after.to === after.to)) this.undo.delete(key);
+    return reply;
+  }
+
+  /**
+   * Wire `id` as `before` again, counters included: moved back from the ends `after` names while it still runs between
+   * them and isn't sending, or, with no `after`, put back where it was made among the rest while it's gone. Either way
+   * only while the rules on making it allow it now; what it had on its way comes back as restoredWire has it.
+   */
+  private putBack(id: string, before: Wire, after: { from: string; to: string } | null): WireReply {
     const reply = this.o.store.editWires((book, kept) => {
-      const w = own(book.links, id);
-      if (!w) return { refused: "That wire has been removed since." };
-      if (w.from !== held.after.from || w.to !== held.after.to) return { refused: "That wire has been moved again since." };
-      if (isSending(w)) return { refused: "It's sending right now: undo its move once that's gone." };
-      const refused = wireRefusal(held.before.from, held.before.to, held.before.type, { ...this.context(book, kept), self: id });
-      if (refused) return { refused };
+      const ctx = this.context(book, kept);
+      if (after) {
+        const w = own(book.links, id);
+        if (!w) return { refused: "That wire has been removed since." };
+        if (w.from !== after.from || w.to !== after.to) return { refused: "That wire has been moved again since." };
+        if (isSending(w)) return { refused: "It's sending right now: undo its move once that's gone." };
+        const refused = wireRefusal(before.from, before.to, before.type, { ...ctx, self: id });
+        if (refused) return { refused };
+      } else {
+        const refused = restoreRefusal(book, id, before, ctx);
+        if (refused) return { refused };
+      }
+      const back = this.o.delivery ? this.o.delivery.restoring(before) : restoredWire(before);
+      if (!after) return { book: { ...book, links: placedBack(book.links, id, back) } };
       const links = { ...book.links };
-      put(links, id, this.o.delivery ? this.o.delivery.restoring(held.before) : restoredWire(held.before));
+      put(links, id, back);
       return { book: { ...book, links } };
     });
     if ("refused" in reply) return reply;
-    this.undo.delete(`repointed:${id}`);
+    if (!after) {
+      try {
+        this.o.delivery?.restored(id);
+      } catch (err) {
+        this.o.log(`wires: ${id} was restored, but what waited at its gate couldn't be tried`, err);
+      }
+    }
     return { ...reply, id };
   }
 
