@@ -76,7 +76,7 @@ export function diffBadge(read: Read<BranchStat> | null): Badge | null {
 export function prBadge(s: Pick<SessionInfo, "ticketId" | "taskGroup" | "branch">, read: PipelinesRead, now = Date.now()): Badge | null {
   const ticket = ticketOfSession(s);
   if (!ticket || !s.branch) return null;
-  if (read.error) return failedBadge("pr", `Couldn't read the ticket pipelines: ${read.error}`);
+  if (read.error) return failedBadge("pr", `Couldn't read the stages: ${read.error}`);
   const p: TicketPipeline | undefined = read.all[ticket];
   const pr = p?.prs.filter((x) => x.branch === s.branch).sort((a, b) => b.at - a.at)[0];
   if (!p || !pr) return null;

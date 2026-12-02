@@ -105,6 +105,8 @@
   --overlay-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 .5px rgba(0, 0, 0, .5), 0 20px 50px rgba(0, 0, 0, .5);
   --scrim: rgba(10, 9, 8, .5);
   --field: #191816;
+  /* glass P4: a lane on the canvas that holds cards (a Dashboard column): a shade between the canvas and a card */
+  --lane: rgba(255, 255, 255, .025);
 }
 
 /* light mode — same warm system, flipped (Settings → Theme) */
@@ -189,6 +191,8 @@
   --overlay-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 0 0 .5px rgba(0, 0, 0, .1), 0 18px 44px rgba(50, 40, 20, .18);
   --scrim: rgba(40, 34, 24, .26);
   --field: #ffffff;
+  /* glass P4 */
+  --lane: rgba(0, 0, 0, .04);
 }
 
 /* Motion tokens (motion.ts): "Fluid", critically damped with no bounce. Only transform and opacity animate.
@@ -4510,20 +4514,20 @@ button.ls-empty-link { pointer-events: auto; }
 /* the migration tour (design G): the ring is a hole in the dim, so what it shows is live; it sits under dialogs and the palette */
 .ls-tour-back { position: fixed; inset: 0; z-index: 45; -webkit-app-region: no-drag; }
 .ls-tour-ring {
-  position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid color-mix(in srgb, var(--amber) 60%, transparent); border-radius: 26px;
+  position: absolute; box-sizing: border-box; pointer-events: none; border: 2px solid color-mix(in srgb, var(--text-1) 55%, transparent); border-radius: 26px;
   box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--bg-app) 68%, transparent);
 }
 .ls-tour-ring[hidden] { display: none; }
 .ls-tour-ring.chrome { border-radius: 9px; }
 .ls-tour-card {
   position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; width: 360px; max-width: calc(100vw - 16px); max-height: calc(100vh - 56px); overflow-y: auto;
-  padding: 16px 18px; border-radius: 12px; outline: none; background: var(--bg-pane-header); border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .3);
+  padding: 16px 18px; border-radius: 12px; outline: none; background: var(--bg-pane-header); border: 1px solid var(--line-strong2); box-shadow: 0 12px 32px rgba(0, 0, 0, .3);
 }
 .ls-tour-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ls-tour-count { font: 400 11px var(--ui); color: var(--amber-text); }
+.ls-tour-count { font: 400 11px var(--ui); color: var(--text-3); }
 .ls-tour-pips { display: flex; gap: 4px; }
 .ls-tour-pips span { width: 6px; height: 4px; border-radius: 2px; background: var(--line-btn-hover); }
-.ls-tour-pips span.on { width: 14px; background: var(--amber); }
+.ls-tour-pips span.on { width: 14px; background: var(--text-1); }
 .ls-tour-title { font: 500 16px var(--ui); color: var(--text-1); }
 .ls-tour-body { margin-top: 10px; font: 400 13px/19px var(--ui); color: var(--text-2); }
 .ls-tour-next { margin-top: 10px; font: 400 12px/18px var(--ui); color: var(--text-4); }
@@ -4597,7 +4601,9 @@ button.ls-empty-link { pointer-events: auto; }
 .modal.tp .mb-select.tp-row { flex: 1; min-width: 0; }
 .tp-chip { position: absolute; transform: translateX(-50%); font: 400 10.5px var(--ui); white-space: nowrap; border-radius: 9px; padding: 1px 7px; }
 .tp-chip.plain { color: var(--text-2); background: var(--bg-pane-header); border: 1px solid var(--line-strong2); }
-.tp-chip.amber { color: var(--on-amber); background: var(--amber); font-weight: 500; }
+/* an automatic gate's chip (tone "amber" in TemplatePicker.tsx, kept as a class name): the lit neutral, never amber,
+   which means only that a session is blocked on you */
+.tp-chip.amber { color: var(--chip-on-fg); background: var(--chip-on-bg); font-weight: 500; }
 .tp-step { display: flex; flex-direction: column; gap: 4px; }
 .tp-step-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tp-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--idle); flex-shrink: 0; }
@@ -4622,10 +4628,11 @@ button.ls-empty-link { pointer-events: auto; }
 .tp-line { display: flex; align-items: baseline; gap: 6px; font: 400 11.5px/16px var(--ui); }
 .tp-line .grow { flex: 1; min-width: 0; }
 .tp-line.dim { color: var(--idle); }
-.tp-line.amber { color: var(--amber); }
+/* .amber lines and notes (an automatic gate, a warning) read as emphasis: the strongest text, not amber */
+.tp-line.amber { color: var(--text-1); font-weight: 500; }
 .tp-line.red { color: var(--red); }
 .tp-line button.link { flex-shrink: 0; font: 400 11.5px var(--ui); text-decoration: underline; }
-.tp-line.amber button.link { color: var(--amber); }
+.tp-line.amber button.link { color: var(--text-1); }
 .tp-line.red button.link { color: var(--red); }
 .tp-note { padding: 6px 16px; font: 400 11.5px/16px var(--ui); flex-shrink: 0; }
 .tp-note.dim { color: var(--text-3); }
@@ -4642,7 +4649,7 @@ button.ls-empty-link { pointer-events: auto; }
 .modal .tp-check { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin: 0; font: 400 11.5px var(--ui); color: var(--text-2); text-transform: none; letter-spacing: normal; }
 .tp-plan .tp-sec { grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; }
 .tp-summary { font: 400 12px/17px var(--ui); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 102px; overflow-y: auto; }
-.tp-note.amber { color: var(--amber); }
+.tp-note.amber { color: var(--text-1); font-weight: 500; }
 .tp-plan .tp-note + .tp-note { padding-top: 0; }
 .tp-plan .tp-steps.solo { gap: 12px; }
 .tp-plan .tp-step + .tp-step, .tp-plan .tp-k.pad { padding-top: 10px; border-top: 1px solid var(--line-med); }
@@ -4933,12 +4940,12 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .pf-open { height: 22px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill-2); font: 500 12px var(--ui); color: var(--text-1); }
 
 /* ==== glass P3: overlays and dialogs ====
-   Menus, popovers, Needs you, ⌘K, toasts and the dialogs' frames float over everything, so they're glass (--overlay, from
-   the tokens) blurred as the chrome is, each with one radius for its kind: 12 a menu, 14 a popover or a notice, 16 the
-   tray, ⌘K and a toast that can wrap, 18 a dialog, a capsule a one-line toast. What's read or typed into in them stays solid (--field): fields, prompts, templates, logs and the
+   Menus, popovers, Needs you, ⌘K, toasts, the dialogs' frames and the landscape's selection bar float over everything, so
+   they're glass (--overlay, from the tokens) blurred as the chrome is, each with one radius for its kind: 12 a menu, 14 a
+   popover, a notice or the selection bar, 16 the tray, ⌘K and a toast that can wrap, 18 a dialog, a capsule a one-line toast. What's read or typed into in them stays solid (--field): fields, prompts, templates, logs and the
    lists picked from. This section restyles the overlays defined above; their classes, layout and behaviour are theirs.
    Reduce transparency makes each opaque (--glass-solid). */
-:is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card) {
+:is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .ls-selbar) {
   background: var(--overlay); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-line); box-shadow: var(--overlay-shadow);
 }
@@ -4949,7 +4956,7 @@ button.pv-name:hover { background: var(--fill-subtle); }
 }
 .modal-back, .scrim { background: var(--scrim); }
 @media (prefers-reduced-transparency: reduce) {
-  :is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .modal, .bdetail),
+  :is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .ls-selbar, .modal, .bdetail),
   .mb-menu:is(.wp-pick, .wr-pop, .ls-keys), .scroll-toast.jump:hover {
     background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
@@ -5089,7 +5096,186 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .bdetail { border-radius: 18px; }
 .bdetail .hd { padding: 14px 18px; }
 /* the tour's card */
-.ls-tour-card { border-radius: 16px; border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.ls-tour-card { border-radius: 16px; }
+/* the selection bar: its padding gives the glass's 1px edge back, so it's as wide as before and folds the same buttons
+   behind »; its buttons are rounded as in the dialogs */
+.ls-selbar { padding: 6px 7px 6px 11px; border-radius: 14px; }
+.ls-sb-btn, .ls-selbar .ls-ah-btn { border-color: var(--line-med); border-radius: 8px; }
+.ls-sb-dots { border-radius: 8px; }
+
+/* ==== glass P4: Dashboard, WorkTracker, Council and Settings ====
+   The four views sit on the canvas as the landscape does, in its cards' radii: 16 a card, 22 a panel, 24 a lane that
+   holds cards. Nothing in them floats over content, so none of it is glass: what's read or worked in is solid (--card),
+   and a list or nav down a view's side is a panel in the side bar's look, opaque (--glass-solid). Labels are sentence
+   case and quiet; fields, buttons and segmented controls are the dialogs' (glass P3). This section restyles what's
+   defined above; classes, layout and behaviour are theirs. Off the landscape a dialog renders inside the view that
+   opened it (Modal.tsx lifts it to <body> only there), so what's said of a view's controls stops at a dialog's backdrop. */
+:is(.board, .wt-page, .collab, .settings-page) :is(button.outline, button.primary):not(.modal-back *) { min-height: 28px; padding: 4px 12px; border-radius: 8px; font-size: 12px; }
+:is(.board, .wt-page, .collab, .settings-page) .seg:not(.modal-back *) { padding: 3px; border-radius: 9px; background: var(--fill-subtle); }
+:is(.board, .wt-page, .collab, .settings-page) .seg:not(.modal-back *) button { padding: 3px 10px; border-radius: 7px; font-size: 12px; }
+:is(.board, .wt-page, .collab, .settings-page) .seg:not(.modal-back *) button.on,
+:is(.board, .wt-page, .collab, .settings-page) .seg:not(.modal-back *) button.on:hover { background: var(--fill-2); color: var(--text-1); }
+/* the side panels: Council's list and Settings' nav, where the landscape's side bar would be */
+.collab-rooms, .set-nav {
+  margin-left: 10px; border: 0; border-radius: 22px; background: var(--glass-solid);
+  outline: 1px solid var(--glass-line); outline-offset: -1px; box-shadow: var(--glass-shadow);
+}
+
+/* ---- Dashboard: its bar on the canvas, the board's columns as lanes of cards ---- */
+.board-filter { gap: 8px; padding: 4px 16px 10px; border-bottom: 0; }
+.board-filter .flbl { font: 500 12px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.flbl-info { font: 400 11.5px var(--ui); color: var(--text-4); }
+.who-btn, .mb-select.board-pick { min-height: 28px; padding: 4px 11px; border-color: var(--line-strong); border-radius: 8px; background: var(--field); font: 500 12px var(--ui); }
+.who-btn:hover { background: var(--field); }
+.board-err, .board-note { margin: 0 16px 8px; }
+.board-cols { gap: 12px; padding: 2px 16px 16px; }
+.bcol { width: 280px; border: 0; border-radius: 24px; background: var(--lane); }
+.bcol-hd { gap: 8px; padding: 14px 18px 8px; border-bottom: 0; font: 600 13px var(--ui); color: var(--text-1); }
+.bcol-hd .cnt { padding: 1px 8px; border-radius: 999px; font: 500 11px var(--ui); color: var(--text-3); }
+.bcol-body { gap: 8px; padding: 4px 8px 8px; }
+/* a work item: the landscape's card. Its border stays (a card style from Azure DevOps colours it); its type's colour is
+   a short bar inset at its left edge, clear of the rounded corners */
+.bcard { padding: 12px 14px 12px 16px; border-color: var(--card-line); border-radius: 16px; background: var(--card); box-shadow: var(--card-shadow); }
+.bcard:hover { border-color: var(--line-btn-hover); }
+.bcard .tbar { top: 13px; bottom: 13px; width: 3px; border-radius: 0 2px 2px 0; }
+.bcard.blocked { background: linear-gradient(var(--fill-blocked), var(--fill-blocked)), var(--card); }
+.bc-top { align-items: center; gap: 8px; }
+.bcard .wi-id { font-size: 11px; }
+.bc-type { font-size: 11px; }
+.bc-age { font: 400 11px var(--ui); }
+.bc-title { margin: 6px 0 8px; font: 600 13px/1.35 var(--ui); }
+.bcard .wi-tags { gap: 5px; margin: -2px 0 8px; }
+.bc-foot { gap: 6px; font: 400 11.5px var(--ui); color: var(--text-3); }
+
+/* ---- WorkTracker: the same bar, the page's name its title; a debrief a card ---- */
+.wt-page .board-filter { padding-top: 2px; }
+.wt-page .board-filter .flbl { font: 600 15px var(--ui); color: var(--text-1); }
+.wt-page .empty { gap: 8px; }
+.wt-page .empty > :first-child { font: 600 14px var(--ui); color: var(--text-2); }
+.wt-page .empty > :last-child { font-size: 12.5px; color: var(--text-3); }
+.wt-panes { gap: 12px; padding: 2px 16px 16px; }
+.wt-panes .pane { border-radius: 16px; }
+.wt-panes .pane:not(.st-waiting, .st-dead) { border-color: var(--card-line); box-shadow: var(--card-shadow); }
+
+/* ---- Council: its list a panel down the left, the discussion's messages cards on the canvas, the composer a card under
+   them, the details a panel down the right ---- */
+.collab-rooms { padding: 12px 10px; gap: 2px; }
+.collab-rooms.rail { padding: 12px 6px; }
+.collab-rail-top { margin-bottom: 10px; }
+.collab-room-row { gap: 3px; padding: 8px 12px; border-radius: 12px; }
+.collab-room-row .t { font: 500 13px var(--ui); }
+.collab-room-row .s { font: 400 11px var(--ui); }
+.collab-rail-item { border-radius: 10px; }
+.collab-rail-dot { border-color: var(--glass-solid); }
+.collab-head { padding: 6px 18px 10px; border-bottom: 0; background: transparent; }
+.collab-head h2 { font: 600 16px var(--ui); }
+.collab-pill { padding: 2px 9px; border-radius: 999px; font: 400 11px var(--ui); }
+.collab-agree { font-size: 11.5px; }
+/* the council waits on your answer: amber */
+.collab-waiting { padding: 3px 11px; border-radius: 999px; font-size: 11.5px; }
+.collab-transcript { gap: 10px; padding: 4px 18px 14px; }
+.collab-divider { margin: 8px 0 2px; font: 500 11px var(--ui); }
+.collab-msg { position: relative; padding: 12px 16px; border: 1px solid var(--card-line); border-radius: 16px; background: var(--card); box-shadow: var(--card-shadow); }
+/* a model's seat colour: a short bar inset at its message's left edge (as a work item's type), rather than its left
+   border, which would bend round the corners */
+.c-0 { --seat: var(--m-0); }
+.c-1 { --seat: var(--m-1); }
+.c-2 { --seat: var(--m-2); }
+.c-3 { --seat: var(--m-3); }
+.c-4 { --seat: var(--m-4); }
+.c-5 { --seat: var(--m-5); }
+.collab-msg:is(.c-0, .c-1, .c-2, .c-3, .c-4, .c-5) { border-left-width: 1px; border-left-color: var(--card-line); }
+.collab-msg:is(.c-0, .c-1, .c-2, .c-3, .c-4, .c-5):not(.thinking)::before {
+  content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 0 2px 2px 0; background: var(--seat);
+}
+.collab-msg.error { border-color: var(--red); }
+.collab-msg.plan { border-color: var(--teal); }
+.collab-msg.you { border-color: transparent; background: var(--fill-2); box-shadow: none; }
+.collab-msg:is(.sys, .thinking) { box-shadow: none; }
+.collab-msg.thinking { border-color: var(--line-med); }
+.collab-msg.lookup { border-color: var(--line-strong2); box-shadow: none; }
+.collab-msg-head .who { font: 600 12.5px var(--ui); }
+.collab-stance { padding: 1px 8px; border-radius: 999px; font: 500 10.5px var(--ui); }
+.collab-text { font-size: 13px; }
+.collab-approve { padding: 2px 10px; border-radius: 8px; font-size: 11.5px; }
+.collab-bar { margin: 0 18px 12px; padding: 12px; border: 0; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+.collab-bar textarea { padding: 9px 12px; border-color: var(--line-strong); border-radius: 10px; background: var(--field); font-size: 13px; }
+.collab-controls { margin-top: 10px; }
+.collab-rounds { font-size: 12px; }
+.collab-rounds input { padding: 3px 6px; border-color: var(--line-strong); border-radius: 7px; background: var(--field); font-size: 11.5px; }
+/* models asking: amber, as what waits on you is */
+.collab-asks { margin: 0 18px 10px; padding: 10px; border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); border-radius: 16px; }
+.collab-ask-card { padding: 10px 12px; border-radius: 12px; }
+.collab-ask-detail { border-radius: 8px; }
+/* Rounds: its sticky head opaque in the canvas's shade, as the cells scroll under it */
+.collab-grid-head { background: var(--canvas); }
+.collab-grid-head.speaking { background: linear-gradient(var(--fill-selected), var(--fill-selected)), var(--canvas); }
+.collab-grid-round { font: 500 11px var(--ui); }
+.collab-grid-msg { border-radius: 10px; }
+.collab-inspector-wrap { margin-right: 10px; border-left: 0; border-radius: 22px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+.collab-inspector { padding: 8px 0; border-radius: 22px; }
+.collab-inspector section:not(.modal-back *) { gap: 8px; padding: 12px 16px; }
+.ins-head { font: 500 12px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.ins-value, .ins-row { font-size: 12px; }
+.ins-row .mb-select, .ins-repo, .ins-custom input { border-color: var(--line-strong); border-radius: 7px; background: var(--field); }
+.ins-row .mb-select { padding: 3px 8px; }
+.ins-perms span { border-radius: 6px; }
+.ins-card { border-radius: 12px; }
+.ins-add { padding: 5px; border-radius: 10px; }
+.collab-kind { border-radius: 7px; }
+/* a new council: its form on the canvas, the models as cards */
+.collab-new-room { padding: 8px 32px 24px; }
+.collab-new-room h2 { margin-bottom: 8px; font: 600 20px var(--ui); }
+.collab-new-room label { margin: 16px 0 6px; font: 500 12px var(--ui); color: var(--text-3); }
+.collab-new-room .seg { display: inline-flex; }
+/* a label's aside, in the label's own type, quieter */
+:is(.collab-new-room, .set-card) .wi-note { font: 400 11.5px var(--ui); color: var(--text-4); }
+.collab-new-room :is(input[type=text], textarea, .mb-select) { padding: 7px 10px; border-color: var(--line-strong); border-radius: 8px; background: var(--field); }
+.seat-row { padding: 8px 10px; border-color: var(--card-line); border-radius: 12px; background: var(--card); }
+.seat-row input[type=text] { border-color: var(--line-strong); border-radius: 7px; background: var(--field); }
+
+/* ---- Settings: the sections' nav a panel down the left, the section a solid panel beside it, scrolling inside it ---- */
+.settings-page.set2 { gap: 10px; padding-right: 10px; overflow: visible; }
+.set-nav { width: 200px; padding: 10px 8px; overflow-y: auto; }
+.set-nav button { padding: 7px 12px; border-radius: 10px; font: 500 13px var(--ui); color: var(--text-2); }
+.set-saved { padding: 0 12px 4px; font: 400 11px var(--ui); }
+.set-body { padding: 22px 30px 36px; max-width: 820px; border-radius: 22px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+.set-body h2 { margin: 0 0 14px; font: 600 20px var(--ui); }
+.set-body .set-sub { margin: 26px 0 6px; font: 600 14px var(--ui); }
+.set-lede { margin: 0 0 12px; font: 400 12.5px/1.55 var(--ui); }
+.set-row, .team-allow { padding: 13px 0; }
+.set-row { gap: 20px; }
+.set-row-title { font: 500 13px var(--ui); }
+.set-row-note { margin-top: 3px; font: 400 12px/1.5 var(--ui); }
+.set-note { font-size: 12px; }
+.set-body input[type=text]:not(.modal-back *) { padding: 6px 10px; border-color: var(--line-strong); border-radius: 8px; background: var(--field); font-size: 11.5px; }
+.set-form label { margin: 14px 0 6px; font: 500 12px var(--ui); color: var(--text-3); }
+.set-check-failed { padding: 10px 12px; border-radius: 12px; }
+.audit-list { border-color: var(--line-med); border-radius: 12px; }
+.path-row { padding: 6px 8px 6px 12px; border-color: var(--line-strong); border-radius: 10px; background: var(--field); }
+.path-row .p { font-size: 11.5px; }
+.team-cmd code { padding: 8px 10px; border-color: var(--line-strong); border-radius: 10px; background: var(--field); font-size: 11px; }
+.quiet-hours { font-size: 12px; }
+.quiet-hours input[type=time] { padding: 3px 6px; border-radius: 7px; background: var(--field); font-size: 11.5px; }
+.phone-preview { border-radius: 18px; background: var(--field); }
+.phone-to { font: 500 11px var(--ui); letter-spacing: 0; }
+/* a group of settings in the panel (Worktrees, the control room): a bordered region, not a card on the card */
+.set-card { padding: 16px 18px; border-color: var(--line-med); border-radius: 16px; background: transparent; }
+.set-card h3 { font: 600 14px var(--ui); }
+.set-card label { font: 500 12px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.set-card input[type=text] { border-radius: 8px; background: var(--field); }
+.wt-row { padding: 7px 10px; border-color: var(--line-med); border-radius: 10px; }
+.control .hd { padding: 12px 16px; }
+.control .hd .t { font-size: 12.5px; }
+.control .editor .mb-select { margin: 12px 16px 0; padding: 5px 10px; border-radius: 8px; background: var(--field); }
+.control .editor textarea, .control .rail-b textarea { border-radius: 10px; background: var(--field); }
+.control .editor textarea { margin: 10px 16px; }
+.control .rail-b .composer { padding: 12px 16px; }
+.control .ft { padding: 10px 16px; background: transparent; }
+.control .delivery { padding: 4px 16px 12px; }
+.control .delivery .grp { font: 500 12px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.control .pill { padding: 4px 10px; border-radius: 8px; font-size: 11.5px; }
+.control .pill.on, .control .pill.on:hover { background: var(--fill-2); color: var(--text-1); }
 
 /* the strip's right end: the step's ticket's stage, after its round */
 .ls-strip-trail { display: flex; align-items: center; }
