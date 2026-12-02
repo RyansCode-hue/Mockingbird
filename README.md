@@ -506,6 +506,28 @@ agreed direction, **Later** is worth doing once the foundations settle.
 
 ### Now
 
+- **1.10.0: pipelines that run, and a glass look** — released in 1.10.0. A
+  pipeline is now something you can find and drive: a **Pipelines** list on the
+  left rail (each ticket's **Stages**, formerly its ticket pipeline, sit there
+  too with the next stage's button) and a view per pipeline with its steps by
+  stage, the handoffs on each wire, its run and an activity log; wires that
+  cross areas make one pipeline, framed on the canvas. A waiting handoff can
+  be sent from its card, the wire's **Ready · Send** pill, Needs you (grouped
+  by pipeline) or a banner above the terminal. **Run** sends handoffs by
+  itself within a send budget, starting steps that haven't started (on by
+  default), and stops on a failure, a question, a closed step or the budget;
+  Retry, Re-run, Skip and Replace carry it on, and Run again lays it out on
+  another ticket. **Edit** stages changes (insert a step, a step's prompt,
+  model, effort, permission mode or repo, add, remove or re-point a wire),
+  checks them live with Fix buttons, and applies or undoes them as one, with
+  History. Laying out a plan approves its first handoffs. The interface moves
+  to floating glass: the sidebar, top bar, status bar, menus, popovers,
+  Needs you, ⌘K and dialogs float over the canvas; cards, terminals and the
+  Dashboard, WorkTracker, Council and Settings stay solid, and amber only
+  ever means something waits on you. Run state lives in a new
+  `~/.mockingbird/pipeline-runs.json`; landscape.json is unchanged, so older
+  versions still read it.
+
 - **1.9.2: a ticket to a row** — released in 1.9.2. A pipeline or plan whose
   steps are on several tickets lays out in ticket lanes: a row per ticket,
   labelled with its number (and title when known), each step in its column by

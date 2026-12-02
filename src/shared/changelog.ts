@@ -42,6 +42,20 @@ const u = (text: string): Change => ({ kind: "ui", text });
 /** Newest first. */
 export const CHANGELOG: Release[] = [
   {
+    version: "1.10.0",
+    date: "2026-12-02",
+    items: [
+      n("A Pipelines list on the left rail and a view for each: steps, handoffs, run and activity, across areas"),
+      n("Send a waiting handoff from its card, a Ready · Send pill on the wire, Needs you, or a banner in focus"),
+      n("Run a pipeline unattended within a send budget; it starts steps that haven't started and stops when it must"),
+      n("A stopped step offers Retry, Re-run, Skip or Replace; Run again lays the pipeline out on another ticket"),
+      n("Edit mode stages a pipeline's changes, checks them with Fix buttons, and applies or undoes them as one"),
+      n("A ticket's Stages are in the Pipelines list, the pipeline's header and the focus strip, with the next step"),
+      u("A new look: glass sidebar, bars and menus float over the canvas; cleaner dialogs and views"),
+      p("Laying out a plan approves its first handoffs; the Orchestrator points you to the Send banner or Needs you"),
+    ],
+  },
+  {
     version: "1.9.2",
     date: "2026-12-01",
     items: [
