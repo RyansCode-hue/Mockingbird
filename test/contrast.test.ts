@@ -38,7 +38,9 @@ export const contrast = (a: RGBA, b: RGBA) => {
 };
 
 // the surfaces text sits on: the plain ones, a selected row or tab, and a plain chip's fill
-const surfaces = ["--bg-app", "--bg-chrome", "--bg-sidebar", "--bg-pane", "--bg-pane-header", "--bg-pane-header-focus", "--bg-rail", "--bg-assist", "--bg-pane-waiting", "--card"];
+// (--field: a field or list in an overlay; --overlay-bar: a dialog's sticky head and foot; --glass-solid: glass with Reduce
+// transparency, and a popover inside the glass chrome)
+const surfaces = ["--bg-app", "--bg-chrome", "--bg-sidebar", "--bg-pane", "--bg-pane-header", "--bg-pane-header-focus", "--bg-rail", "--bg-assist", "--bg-pane-waiting", "--card", "--field", "--overlay-bar", "--glass-solid"];
 const layered: [string, string][] = [
   ["--fill-selected", "--bg-sidebar"],
   ["--fill-selected", "--bg-chrome"],
@@ -87,6 +89,31 @@ function glassGrounds(color: (v: string) => RGBA): [string, RGBA, string[]][] {
   });
 }
 
+// overlay glass (glass P3: menus, popovers, Needs you, ⌘K, toasts, dialogs): its denser tint over anything that can be
+// under it, the canvas, a card, a pane, or terminal text blurred (text at a fifth of its patch, as the blur spreads it),
+// bare and under the dialogs' scrim; with its top highlight and its foot; a hovered or lit row, a selected one, and the
+// item Needs you is on (its amber words) on it
+const popUnder = ["--canvas", "--card", "--bg-pane"];
+const blurredText = (color: (v: string) => RGBA): RGBA => over([...color("--text-1").slice(0, 3), 0.2] as RGBA, color("--card"));
+function popGrounds(color: (v: string) => RGBA): [string, RGBA, string[]][] {
+  const unders: [string, RGBA][] = [...popUnder.map((u) => [u, color(u)] as [string, RGBA]), ["blurred text", blurredText(color)]];
+  return unders.flatMap(([name, u]) =>
+    [false, true].flatMap((scrim) => {
+      const under = scrim ? over(color("--scrim"), u) : u;
+      const where = `${scrim ? "the scrim over " : ""}${name}`;
+      const tint = over(color("--overlay-tint"), under);
+      const lit = over(color("--glass-hi"), tint);
+      const foot = over(color("--glass-lo"), tint);
+      return ([["", lit], ["'s foot", foot]] as [string, RGBA][]).flatMap(([part, ground]) => [
+        [`overlay glass${part} on ${where}`, ground, glassText],
+        [`--fill-2 on overlay glass${part} on ${where}`, over(color("--fill-2"), ground), litText],
+        [`--fill-selected on overlay glass${part} on ${where}`, over(color("--fill-selected"), ground), litText],
+        [`--fill-waiting on overlay glass${part} on ${where}`, over(color("--fill-waiting"), ground), ["--text-1", "--amber-text"]],
+      ]) as [string, RGBA, string[]][];
+    })
+  );
+}
+
 function failures(t: Record<string, string>): string[] {
   const color = (v: string): RGBA => {
     const ref = v.match(/^var\((--[a-z0-9-]+)\)$/);
@@ -106,6 +133,7 @@ function failures(t: Record<string, string>): string[] {
   for (const [fg, tint] of tinted) for (const g of chipGrounds) check(fg, `${tint} on ${g}`, over(color(tint), color(g)));
   for (const [fg, bg] of filled) check(fg, bg, color(bg));
   for (const [name, bg, fgs] of glassGrounds(color)) for (const fg of fgs) check(fg, name, bg);
+  for (const [name, bg, fgs] of popGrounds(color)) for (const fg of fgs) check(fg, name, bg);
   for (const [fill, base, fgs] of litOnPane) for (const fg of fgs) check(fg, `${fill} on ${base}`, over(color(fill), color(base)));
   return bad;
 }
@@ -184,6 +212,19 @@ describe("the design tokens' contrast", () => {
     }
   });
 
+  it("declares each token in one plain :root block, so a later block can't silently replace an earlier one's", () => {
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const where = new Map<string, number[]>();
+    let n = 0;
+    for (const m of bare.matchAll(/(?:^|\n)\s*:root\s*\{/g)) {
+      const from = m.index! + m[0].length;
+      n++;
+      for (const d of bare.slice(from, bare.indexOf("}", from)).matchAll(/(--[a-z0-9-]+)\s*:/g)) where.set(d[1], [...(where.get(d[1]) ?? []), n]);
+    }
+    expect(n).toBeGreaterThan(1);
+    expect([...where].filter(([, blocks]) => blocks.length > 1).map(([name]) => name)).toEqual([]);
+  });
+
   it("reads the colours it checks", () => {
     expect(contrast(parse("#000000"), parse("#ffffff"))).toBeCloseTo(21, 5);
     expect(contrast(over(parse("rgba(0, 0, 0, .5)"), parse("#ffffff")), parse("#ffffff"))).toBeGreaterThan(3);
@@ -193,6 +234,8 @@ describe("the design tokens' contrast", () => {
       for (const u of glassUnder) expect(parse(tokens[u])[3]).toBe(1);
       expect(parse(tokens["--glass-tint"])[3]).toBeLessThan(1);
       expect(parse(tokens["--glass-solid"])[3]).toBe(1);
+      expect(parse(tokens["--overlay-tint"])[3]).toBeLessThan(1);
+      expect(parse(tokens["--scrim"])[3]).toBeLessThan(1);
     }
   });
 });
