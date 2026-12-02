@@ -4698,47 +4698,9 @@ button.link.tp-leave:hover { color: var(--text-2); }
 .wr-endpick { flex-wrap: wrap; row-gap: 6px; }
 .wr-endpick .mb-select.wr-end { flex: 1 1 140px; width: auto; min-width: 0; padding: 3px 7px; font-size: 11.5px; }
 
-/* ---- a pipeline's window (PipelinePanel.tsx): its steps stage by stage ---- */
 .ls-win-btn.ls-win-txt { width: auto; padding: 0 7px; font: 500 11px var(--ui); color: var(--text-2); }
-.pp-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.pp-switch { padding: 8px 10px 0; }
-.pp-switch .mb-select.pp-pick { width: 100%; padding: 3px 7px; font-size: 11.5px; }
-.pp-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 8px; }
-.pp-stage + .pp-stage { margin-top: 6px; }
-.pp-stage-h { display: flex; align-items: baseline; gap: 6px; padding: 8px 6px 3px; font: 500 10.5px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
-.pp-stage-n { letter-spacing: 0; color: var(--text-4); }
-.pp-row { border-radius: 6px; }
-.pp-row.open { background: var(--fill-subtle); }
-.pp-row-h { display: flex; align-items: center; gap: 6px; padding-right: 4px; }
-.pp-row-b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px; text-align: left; font: 500 12px var(--ui); color: var(--text-1); }
-.pp-row-b:hover { background: var(--fill-subtle); }
-.pp-row-b:focus-visible { outline: 2px solid var(--focus, var(--amber)); outline-offset: -2px; }
-.pp-row.sel .pp-row-b { box-shadow: inset 2px 0 0 var(--pane-focus); }
-.pp-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pp-tag { flex-shrink: 0; font: 400 10.5px var(--ui); color: var(--text-4); }
+/* a not-started step's dot, as the selection bar shows it */
 .dot.pp-planned { background: transparent; box-shadow: inset 0 0 0 1.3px var(--idle); }
-.pp-more { display: flex; flex-direction: column; gap: 5px; padding: 2px 10px 10px 20px; }
-.pp-k { margin-top: 4px; font: 500 10.5px var(--ui); color: var(--text-3); }
-.pp-out { display: flex; align-items: center; gap: 6px; }
-.pp-more .mb-select.pp-end { flex: 1 1 auto; width: auto; min-width: 0; padding: 3px 7px; font-size: 11.5px; }
-.pp-more .mb-select.pp-add { color: var(--text-3); border-style: dashed; }
-.pp-type { flex-shrink: 0; font: 400 10.5px var(--ui); color: var(--text-4); }
-.pp-dim { font: 400 11.5px/1.4 var(--ui); color: var(--text-4); }
-.pp-told summary { cursor: pointer; font: 400 11.5px var(--ui); color: var(--text-3); }
-.pp-told .pp-dim { padding: 4px 0 0 12px; }
-.pp-prompt textarea.tp-prompt { display: block; width: 100%; box-sizing: border-box; min-height: 48px; max-height: 240px; overflow: auto; resize: none; background: var(--bg-pane-dead); border: 1px solid var(--line-med); border-radius: 6px; padding: 5px 8px; font: 400 10.5px/16px var(--mono); color: var(--text-2); }
-.pp-save, .pp-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pp-save { justify-content: flex-end; margin-top: 4px; }
-.pp-acts { margin-top: 6px; }
-.pp-acts button.danger { color: var(--red); }
-.pp-ask { font: 400 11.5px var(--ui); color: var(--amber-text); }
-.pp-err { font: 400 11.5px/1.4 var(--ui); color: var(--red); }
-.pp-foot { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line-med); }
-.pp-link { color: var(--text-2); }
-.pp-spacer { flex: 1; }
-.pp-where { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.pp-where .pp-k { margin: 0; }
-.pp-where .mb-select.pp-after { flex: 1; min-width: 0; width: auto; padding: 3px 7px; font-size: 11.5px; }
 
 /* a not-started step selected, as a workspace is; a wire whose end is being moved, faint under its draft */
 .ls-ghost.planned.selected { opacity: 1; box-shadow: 0 0 0 calc(1.5 * var(--u)) var(--pane-focus), 0 8px 22px rgba(0, 0, 0, .24); }
@@ -4873,9 +4835,6 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .pv-act { display: flex; gap: 12px; padding: 7px 18px; font: 400 12px var(--ui); }
 .pv-act-at { flex-shrink: 0; width: 38px; font: 400 11.5px var(--mono); color: var(--text-3); }
 .pv-act-t { color: var(--text-2); line-height: 17px; overflow-wrap: anywhere; }
-.pv-edit { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.pv-edit-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); font: 400 11.5px var(--ui); color: var(--text-3); }
-.pv-edit-bar span { flex: 1; }
 @media (max-width: 1100px) { .pv-aside { width: 320px; } .pv-st { width: 130px; } }
 
 /* ---- a pipeline's unattended run and its recoveries (PipelineRun.tsx, PipeRun.dc.html): the header's switch, sends
@@ -5136,3 +5095,106 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .ls-strip-trail { display: flex; align-items: center; }
 .ls-strip-trail .chip.stage { margin: 0; }
 .pl-modal h3 .pl-title { font-weight: 400; color: var(--text-3); }
+
+/* ==== S3-UI: a pipeline's Edit mode (PipelineEditMode.tsx, PipeEdit.dc.html) ======================================
+   Its toolbar in place of the view's controls, Changes and Health, the run sheet's staged marks, the toolbar and panels
+   floating over the canvas, and a wire's valid drop targets lit while its end is dragged. Blue is a change, green an
+   addition, red what's taken away or blocks Apply; nothing here is amber, which only says a handoff waits for you. */
+:root { --pe-chg: var(--git-mod); --pe-new: var(--git-add); --pe-del: var(--red); --pe-target: var(--teal-text); }
+.pe-bar {
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px 0 14px; box-sizing: border-box; border-radius: 999px;
+  background: var(--fill-subtle); white-space: nowrap; font: 400 13px var(--ui); color: var(--text-1);
+}
+.pe-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 4px; background: var(--pe-chg); }
+.pe-title { font-weight: 600; }
+.pe-count { color: var(--text-3); }
+.pe-btn { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill-2); font: 500 12.5px var(--ui); color: var(--text-1); white-space: nowrap; }
+.pe-btn.quiet { background: transparent; color: var(--text-2); }
+.pe-btn.quiet:hover:not(:disabled) { background: var(--fill-subtle); color: var(--text-1); }
+.pe-btn:disabled { opacity: .45; }
+.pe-btn.sm { height: 24px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+button.primary.pe-apply { height: 30px; padding: 0 16px; border-radius: 999px; font-size: 12.5px; }
+button.primary.pe-apply:disabled { opacity: .4; }
+.pe-notice {
+  margin: 0 20px 12px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px;
+  background: var(--fill-subtle); font: 400 12.5px/18px var(--ui); color: var(--text-1);
+}
+.pe-notice.t-failed { background: var(--fill-blocked); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pe-del) 35%, transparent); }
+.pe-notice-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pe-notice-x { flex-shrink: 0; width: 22px; height: 22px; padding: 0; border-radius: 6px; color: var(--text-3); }
+.pe-aside { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.pe-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 14px 16px; }
+.pe-aside .pe-panel + .pe-panel { border-top: 1px solid var(--line-soft); }
+.pe-ph { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.pe-pt { font: 600 13.5px var(--ui); }
+.pe-ps { font: 400 12px var(--ui); color: var(--text-3); }
+.pe-ps.bad { color: var(--pe-del); }
+.pe-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+.pe-line { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--fill-subtle); font: 400 12.5px/17px var(--ui); }
+.pe-line.failed { box-shadow: inset 0 0 0 1.5px var(--pe-del); }
+.pe-sign { flex-shrink: 0; width: 14px; font: 600 12.5px var(--mono); text-align: center; }
+.s-add .pe-sign, .pe-sign.s-add { color: var(--pe-new); }
+.s-chg .pe-sign, .pe-sign.s-chg { color: var(--pe-chg); }
+.s-del .pe-sign, .pe-sign.s-del { color: var(--pe-del); }
+.pe-lt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pe-lfail { flex-shrink: 0; font: 600 11.5px var(--ui); color: var(--pe-del); }
+.pe-empty { padding: 4px 2px; font: 400 12px/1.5 var(--ui); color: var(--text-3); }
+.pe-prob { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 10px; font: 400 12.5px/17px var(--ui); }
+.pe-prob.blocks { background: var(--fill-blocked); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pe-del) 35%, transparent); }
+.pe-prob.warn { background: var(--fill-subtle); }
+.pe-pmark { flex-shrink: 0; width: 14px; font: 600 12px var(--ui); text-align: center; color: var(--text-3); }
+.pe-prob.blocks .pe-pmark { color: var(--pe-del); }
+.pe-pt2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.primary.pe-fix { flex-shrink: 0; height: 26px; padding: 0 11px; border-radius: 8px; font-size: 12px; }
+.pe-sheet .pv-wire .pe-btn.quiet { opacity: .6; }
+.pe-sheet .pv-wire:hover .pe-btn.quiet, .pe-sheet .pv-wire:focus-within .pe-btn.quiet { opacity: 1; }
+.pe-ok { font: 400 12px var(--ui); color: var(--text-3); }
+.pe-tick { color: var(--teal-text); }
+/* History ▾ (a .pv-menu popover) */
+.mb-menu.pv-menu.pe-hist { width: 380px; max-height: 420px; overflow-y: auto; }
+.pe-hist-h { padding: 4px 6px 6px; font: 600 12px var(--ui); color: var(--text-3); }
+.pe-hist-no { padding: 6px; font: 400 12px/1.45 var(--ui); color: var(--text-3); }
+.pe-hist-list { display: flex; flex-direction: column; gap: 6px; }
+.pe-hist-e { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; background: var(--fill-subtle); }
+.pe-hist-eh { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 600 12px var(--ui); color: var(--text-2); }
+.pe-hist-l { font: 400 12px/1.45 var(--ui); color: var(--text-2); }
+.pe-hist-why { font: 400 11.5px/1.45 var(--ui); color: var(--text-3); }
+.pv-mf-note.bad { color: var(--pe-del); }
+/* the run sheet with what's staged */
+.pv-step.pe-changed { box-shadow: inset 0 0 0 1.5px var(--pe-chg); }
+.pv-wire.pe-removed .pv-wto, .pv-wire.pe-removed .pv-wk { text-decoration: line-through; color: var(--pe-del); }
+.pv-wire.pe-moved .pv-wto { color: var(--pe-chg); }
+.pe-tag { font-weight: 600; color: var(--pe-chg); }
+.pv-wire.pe-removed .pe-tag { color: var(--pe-del); }
+.pv-step.pe-new { background: color-mix(in srgb, var(--pe-new) 9%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--pe-new) 70%, transparent); }
+.pv-wire.pe-new .pv-glyph, .pv-wire.pe-new .pv-wto { color: var(--pe-new); }
+.pe-new-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--pe-new); }
+.pe-new-t { color: var(--pe-new); }
+/* a step's dialog in Edit mode: where it starts */
+.se-place { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.se-place .se-repo { flex: 1 1 220px; min-width: 0; }
+.se-wt { display: flex; align-items: center; gap: 6px; font: 400 12.5px var(--ui); color: var(--text-2); }
+.se-dlg .mb-select.se-mode { width: 100%; }
+/* over the canvas: the toolbar under the top bar, Changes and Health at the foot */
+.pe-float { position: absolute; inset: 0; z-index: 29; pointer-events: none; }
+.pe-float-top {
+  position: absolute; top: calc(var(--bar-h) + 6px); left: calc(var(--content-left) + (100% - var(--content-left) - 10px) / 2); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: calc(100% - var(--content-left) - 20px); pointer-events: none;
+}
+.pe-float-top > * { pointer-events: auto; }
+/* on card surfaces, not glass: glass is the persistent chrome's alone (styles.test.ts) */
+.pe-float .pe-bar { background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+.pe-float .pe-notice { margin: 0; max-width: 760px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+.pe-float .pe-notice.t-failed { background: color-mix(in srgb, var(--pe-del) 10%, var(--card)); }
+.pe-strip { position: absolute; left: var(--content-left); right: 10px; bottom: 56px; height: 214px; display: flex; gap: 10px; pointer-events: none; }
+.pe-strip .pe-panel {
+  pointer-events: auto; border-radius: 18px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow);
+}
+.pe-strip .pe-changes { flex: 1.3; min-width: 0; }
+.pe-strip .pe-health { flex: 1; min-width: 0; }
+/* a wire's end dragged in Edit mode: where it can go lit, the rest dimmed, the other wires faint */
+.ls-repointing .ls-node.ls-drop-ok, .ls-repointing .ls-ghost.ls-drop-ok { box-shadow: 0 0 0 calc(2px * var(--ls-inv, 1)) var(--pe-target), 0 0 calc(22px * var(--ls-inv, 1)) color-mix(in srgb, var(--pe-target) 30%, transparent); }
+.ls-repointing .ls-node.ls-drop-dim, .ls-repointing .ls-ghost.ls-drop-dim { opacity: .42; }
+.ls-viewport.ls-repointing .ls-wires g.ls-wire:not(.moving) { opacity: .45; }
+@media (max-width: 1100px) { .pe-bar .pe-count { display: none; } }
+button.primary.pe-fix:disabled { opacity: .45; }

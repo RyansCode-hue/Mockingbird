@@ -5,8 +5,8 @@ import { asOrchestrated, pipelineTemplateOf } from "../src/shared/pipelineEdit";
 import type { TemplateBody } from "../src/shared/pipelineTemplates";
 import type { SessionInfo } from "../src/shared/types";
 
-// A pipeline's window (PipelinePanel.tsx): its stages as Tidy lays them out, which of an area's pipelines it shows, the
-// steps a marquee picks, a template made of it, and the window's place and record.
+// A pipeline's stages as Tidy lays them out, which of an area's pipelines Save as template takes (the pipeline view's ⋯),
+// the steps a marquee picks, a template made of it, and a Pipeline window's place and record.
 
 const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   id,

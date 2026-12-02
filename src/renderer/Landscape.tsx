@@ -389,6 +389,7 @@ export function Landscape({
   wireEditRef,
   frames,
   stageFor,
+  draftWires,
 }: {
   layout: ResolvedLayout;
   /** landscape.json as this window has it: what gestures' plans are made against. */
@@ -512,7 +513,7 @@ export function Landscape({
   onSelectSteps?: (ids: string[]) => void;
   /** Several selected steps' actions (their bar and right-click): Re-lay out pipeline, Forget. */
   stepsActions?: (steps: SessionInfo[]) => ModelAction[];
-  /** Filled with the landscape's wire edits for what's drawn outside it (the Pipeline view's editing); emptied once it isn't up. */
+  /** Filled with the landscape's choices for a wire's ends, for what's drawn outside it (Edit mode's pickers); emptied once it isn't up. */
   wireEditRef?: React.MutableRefObject<WireEdits | null>;
   /** The pipelines (pipelines:list), each framed on the canvas in every area it's in; Open on a frame opens its view. */
   frames?: { pipelines: readonly PipelineSummary[]; onOpen: (id: string) => void };
@@ -521,6 +522,11 @@ export function Landscape({
    * what it shows, and it's drawn again only when that changes. Null where `s` is on no ticket.
    */
   stageFor?: (s: SessionInfo) => { key: string; node: React.ReactNode } | null;
+  /**
+   * The wires of a pipeline in Edit mode (PipelineEditMode.tsx): a dragged end of one is staged in its draft rather than
+   * moved, and while it's dragged the steps it can go to are lit and the rest dimmed.
+   */
+  draftWires?: { wires: ReadonlySet<string>; stage: (id: string, ends: { from?: string; to?: string }) => void };
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -1881,6 +1887,7 @@ export function Landscape({
       if (!wireBookNow.current?.book?.links[g.key]) return false;
       // the wire as it is goes faint while its end is moved, so the draft is what's read
       world.current?.querySelector(`.ls-wires g.ls-wire[data-wire="${CSS.escape(g.key)}"]`)?.classList.add("moving");
+      if (draftWires?.wires.has(g.key)) markDropTargets(g.key, g.end!);
       return true;
     }
     if (g.kind === "window" || g.kind === "card") {
@@ -2089,6 +2096,7 @@ export function Landscape({
       if (!w || !to || to.s.id === w[g.end!]) return;
       const no = endRefusal(g.key, w, g.end!, to.s.id);
       if (no) return say(no);
+      if (draftWires?.wires.has(g.key)) return draftWires.stage(g.key, { [g.end!]: to.s.id });
       void repointWire(g.key, { [g.end!]: to.s.id }).then((why) => why && say(why));
       return;
     }
@@ -2818,7 +2826,7 @@ export function Landscape({
     if (!rules) return wireBookNow.current?.refused ?? WIRES_UNREAD;
     return end === "from" ? wireRefusal(cand, w.to, w.type, { ...rules, self: id }) : wireRefusal(w.from, cand, w.type, { ...rules, self: id });
   };
-  /** Where a new handoff from session `from` can go (the Pipeline window's + hand off to…), each off saying why not. */
+  /** Where a new handoff from session `from` can go (Edit mode's Add a wire…), each off saying why not. */
   const handoffChoices = (from: string): SelectOption[] => {
     const targets = wireTargets(layoutNow.current, from);
     const rules = wireCtx([from, ...targets.map((t) => t.s.id)]);
@@ -2826,18 +2834,6 @@ export function Landscape({
       const refused = rules ? wireRefusal(from, t.s.id, "handoff", rules) : (wireBookNow.current?.refused ?? WIRES_UNREAD);
       return { value: t.s.id, label: titleOf(t.s), group: t.area === LOOSE_GROUP ? "Loose" : areaTitle(t.area), disabled: !!refused, ...(refused ? { description: refused } : {}) };
     });
-  };
-  /** A handoff from `from` to `to` (wires:add), said with Undo (wires:remove); settles with why it wasn't made, or null. */
-  const addHandoff = async (from: string, to: string): Promise<string | null> => {
-    let made: string | undefined;
-    const no = await wireCall("make the wire", async () => {
-      const r = await window.mb.wiresAdd(from, to, "handoff");
-      made = (r as { id?: string }).id;
-      return r;
-    });
-    if (no) return no;
-    say(`${named(from)} hands off to ${named(to)} now`, made ? { label: "Undo", run: () => void wireCall("take the wire back", () => window.mb.wiresRemove(made!)).then((why) => why && say(why)) } : undefined);
-    return null;
   };
   /** Wire `id` moved to `ends` (wires:repoint), said with Undo (wires:unrepoint); settles with why it didn't move, or null. */
   const repointWire = async (id: string, ends: { from?: string; to?: string }): Promise<string | null> => {
@@ -2857,8 +2853,6 @@ export function Landscape({
         return w ? endChoices(id, w, end) : [];
       },
       handoffChoices,
-      repoint: repointWire,
-      addHandoff,
     };
   useEffect(
     () => () => {
@@ -3067,6 +3061,29 @@ export function Landscape({
     if (draftEl.current) draftEl.current.style.display = "none";
     if (hotEl.current) hotEl.current.hidden = true;
     for (const el of world.current?.querySelectorAll(".ls-wires g.ls-wire.moving") ?? []) el.classList.remove("moving");
+    for (const el of world.current?.querySelectorAll(".ls-drop-ok, .ls-drop-dim") ?? []) el.classList.remove("ls-drop-ok", "ls-drop-dim");
+    viewport.current?.classList.remove("ls-repointing");
+  }
+  /**
+   * Wire `id`'s `end` dragged in Edit mode: every card holding a session the rules would have that end at (wireTargets,
+   * endRefusal) lit, the rest dimmed, its other end's left as it is; hideDraft takes them off.
+   */
+  function markDropTargets(id: string, end: "from" | "to") {
+    const w = wireBookNow.current?.book?.links[id];
+    if (!w) return;
+    const other = end === "to" ? w.from : w.to;
+    const targets = wireTargets(layoutNow.current, other);
+    const rules = wireCtx([other, ...targets.map((t) => t.s.id)]);
+    const ok = new Set(targets.filter((t) => !endRefusal(id, w, end, t.s.id, rules)).map((t) => t.s.id));
+    const l = layoutNow.current;
+    for (const t of [...l.tiles, ...l.ghosts]) {
+      const held = [...t.members, ...(t.closed ?? [])];
+      // the end that stays, and the one the wire is at now, are neither
+      if (held.some((s) => s.id === other || s.id === w[end])) continue;
+      const el = l.ghosts.includes(t) ? ghostElOf(t.key) : nodeEl(t.key);
+      el?.classList.add(held.some((s) => ok.has(s.id)) ? "ls-drop-ok" : "ls-drop-dim");
+    }
+    viewport.current?.classList.add("ls-repointing");
   }
   /**
    * Wire `id`'s `end` being dragged: the wire drawn from its other end to the pointer (or to the workspace or step under

@@ -4,16 +4,24 @@ import { Modal } from "./Modal";
 import { Select, type SelectOption } from "./Menu";
 import { AnchoredPopover } from "./Popover";
 import { CatalogNote, WholeText, effortOptionsFor, modelOptionsFor, useCatalog } from "./TemplatePicker";
+import { RepoPick } from "./RepoPick";
 import { modelChipText } from "../shared/pipelineEdit";
+import { PERMISSION_MODES, PERMISSION_MODE_LABEL, WIDER_MODES, type PermissionMode } from "../shared/permissionModes";
 import { AGENT_NAME, isErr, type AgentKind, type IpcResult, type ModelChange, type ModelSet, type SessionInfo } from "../shared/types";
 
-/** A step's spec as the Edit dialog holds it: "" for an agent's default model or effort, and no prompt. */
+/**
+ * A step's spec as the Edit dialog holds it: "" for an agent's default model or effort, and no prompt. Where it starts
+ * (its permission mode, its repo, "" for none, and whether it works in a worktree of its own) is shown only when given.
+ */
 export interface StepSpec {
   title: string;
   agent: AgentKind;
   model: string;
   effort: string;
   prompt: string;
+  permissionMode?: PermissionMode;
+  repoPath?: string;
+  worktree?: boolean;
 }
 
 /** A session's spec as its Edit dialog opens on it. */
@@ -85,6 +93,30 @@ export function StepEditDialog({ heading, saveLabel, initial, note, onSave, onCl
         <Select className="tp-effort" value={spec.effort} placeholder="Default effort" title="Its effort" options={effortOptionsFor(read.catalog, spec.agent, spec.effort)} onChange={(v) => set({ effort: v })} />
       </div>
       <CatalogNote read={read} />
+      {spec.permissionMode !== undefined && (
+        <>
+          <label>Starts in</label>
+          <Select
+            className="se-mode"
+            value={spec.permissionMode}
+            title="Its permission mode: an unattended run stops at every permission prompt, so a mode that asks less lets it go on"
+            options={PERMISSION_MODES.map((m) => ({ value: m, label: PERMISSION_MODE_LABEL[m], ...(WIDER_MODES.has(m) ? { description: "Asks you less: it acts without asking for more" } : {}) }))}
+            onChange={(v) => set({ permissionMode: v as PermissionMode })}
+          />
+        </>
+      )}
+      {spec.repoPath !== undefined && (
+        <>
+          <label>Works in</label>
+          <div className="se-place">
+            <RepoPick className="se-repo" value={spec.repoPath} none="No repo: your home folder" title="Its repo" onChange={(v) => set({ repoPath: v, worktree: v ? spec.worktree : false })} />
+            <label className="se-wt" data-tip={spec.repoPath ? "A branch and folder of its own, cut from the repo" : "A worktree needs a repo"}>
+              <input type="checkbox" checked={!!spec.worktree} disabled={!spec.repoPath} onChange={(e) => set({ worktree: e.target.checked })} />
+              A worktree of its own
+            </label>
+          </div>
+        </>
+      )}
       <label>Prompt</label>
       <WholeText value={spec.prompt} mono label="Its prompt" placeholder="What it's told as it starts, ahead of what its handoff carries" onChange={(v) => set({ prompt: v })} />
       {err && (
@@ -116,18 +148,14 @@ export interface PipelineUi {
 }
 
 /**
- * What the landscape does to wires for what's drawn outside it (Landscape's `wireEditRef`; the Pipeline window's
- * pickers), by its own rules and with its own notes and Undo.
+ * The landscape's choices for a wire's ends, by its own rules, for what's drawn outside it (Landscape's `wireEditRef`;
+ * Edit mode's pickers, PipelineEditMode.tsx).
  */
 export interface WireEdits {
   /** Wire `id`'s `end` as its From or To picker offers it: the sessions on the landscape, each off saying why the rules wouldn't have it there. */
   endChoices: (id: string, end: "from" | "to") => SelectOption[];
   /** Where a new handoff from session `from` can go, each off saying why not. */
   handoffChoices: (from: string) => SelectOption[];
-  /** Wire `id`'s ends moved (wires:repoint), said with Undo; settles with why it didn't move, or null. */
-  repoint: (id: string, ends: { from?: string; to?: string }) => Promise<string | null>;
-  /** A handoff from `from` to `to` made (wires:add), said with Undo; settles with why it wasn't, or null. */
-  addHandoff: (from: string, to: string) => Promise<string | null>;
 }
 
 /** A card's model chip ("Sonnet ▾"): its model at a glance, a click opening ModelPopover. */

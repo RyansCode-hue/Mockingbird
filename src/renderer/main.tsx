@@ -25,7 +25,9 @@ import { RunView } from "./RunView";
 import { Popover } from "./Popover";
 import { PipelineDialog, RequestDismissDialog, StageChip, usePipelines, usePipelinesRead } from "./TicketPipeline";
 import { PipelinesPanel, pipelineListNow, usePipelineList } from "./PipelinesPanel";
-import { PipelineView } from "./PipelineView";
+import { PipelineEditCanvas, PipelineView } from "./PipelineView";
+import { useDrafts, type EditHost } from "./PipelineEditMode";
+import { withRepoint } from "./pipelineEditModel";
 import type { StageForm } from "./StageNext";
 import { frameRects, pipelineHolding, type ListArea } from "./pipelineViewModel";
 import type { PipelineSummary } from "../shared/pipelineApi";
@@ -93,7 +95,7 @@ import { FOCUS_MAX_FONT, Landscape, LandscapeBanners, type AreaHooks, type Focus
 import { FocusPanel, isFocusTool, type FocusTool } from "./FocusPanel";
 import { useLandscape, useLandscapeMigration, type LandscapeSave } from "./useLandscape";
 import { NO_READ_NOTES, noteCleared, noteDismissed, noteFailed, type ReadNotes } from "./readNotes";
-import { viewOnlyPatch, ACCENT_NAMES, accentOf, areaAccents, automaticAccent, areaSelectionNow, areaSummary, cardShelf, cardsAfterShare, carryPlan, closedIn, closedListOf, forgetPatch, plannedIn, freeSubName, mentionTarget, newExtraId, newStackName, planJoinStack, planOpenWindow, planPlaceCard, planResizeTile, planRelayoutPipeline, planLaneBlock, planTidy, planUnstackAll, pipelineOf, pipelinesIn, presetFor, readProblem, tidyRefusal, renamesLeft, resolveLayout, sameScope, selectionFor, tileSize, undoOf, unstackRefusal, withoutGone, type AreaPlan, type CardView, type GoToAsk, type PipelineStage, type GroupMove, type MovesFailed, type PendingRename, type PlaceHint, type RevealAsk, type ScreenBox, type Tile, type ToolScope, type WindowView } from "./landscapeModel";
+import { viewOnlyPatch, ACCENT_NAMES, accentOf, areaAccents, automaticAccent, areaSelectionNow, areaSummary, cardShelf, cardsAfterShare, carryPlan, closedIn, closedListOf, forgetPatch, plannedIn, freeSubName, mentionTarget, newExtraId, newStackName, planJoinStack, planOpenWindow, planPlaceCard, planResizeTile, planRelayoutPipeline, planLaneBlock, planTidy, planUnstackAll, pipelineOf, pipelinesIn, presetFor, shownPipeline, readProblem, tidyRefusal, renamesLeft, resolveLayout, sameScope, selectionFor, tileSize, undoOf, unstackRefusal, withoutGone, type AreaPlan, type CardView, type GoToAsk, type PipelineStage, type GroupMove, type MovesFailed, type PendingRename, type PlaceHint, type RevealAsk, type ScreenBox, type Tile, type ToolScope, type WindowView } from "./landscapeModel";
 import { wiresInOrder } from "../shared/wires";
 import { wiresNow } from "./WireLayer";
 import { droppedNote, unmovedNote } from "./wiresModel";
@@ -101,7 +103,6 @@ import { chainOf } from "./pipelineChain";
 import { REVEAL_WAIT_MS, newAreaPatch } from "./landscapeModel";
 import { PlanPicker, SaveTemplateDialog, TemplatePicker, type RowChoice } from "./TemplatePicker";
 import { ModelChip, ModelPopover, StepEditDialog, setModelCall, specOf, type ModelWhere, type PipelineUi, type StepSpec, type WireEdits } from "./PipelineEdit";
-import { PipelinePanel, type StepWhere } from "./PipelinePanel";
 import { insertDefaults, pipelineTemplateOf, type PipelineTemplatePlan } from "../shared/pipelineEdit";
 import { usePlans } from "./usePlans";
 import { toldLine } from "./ticketPipelineModel";
@@ -227,7 +228,9 @@ function App() {
   /** A ticket's Stages dialog, on one of its forms (a next step's Create PR… or Record feedback…). */
   const openStages = (t: { id: string; title: string }, form: StageForm) => setPipelineFor({ id: t.id, title: t.title || pipelines[t.id]?.title || "", ...(form ? { form } : {}) });
   /** The pipeline whose view is open over the canvas, and whether it's showing its editing. */
-  const [pipeView, setPipeView] = useState<{ id: string; edit?: boolean } | null>(null);
+  const [pipeView, setPipeView] = useState<{ id: string } | null>(null);
+  /** The pipeline in Edit mode (PipelineEditMode.tsx), shown in its view or, with that closed, over the canvas. */
+  const [pipeEditing, setPipeEditing] = useState<string | null>(null);
   const [dismissRequestFor, setDismissRequestFor] = useState<{ ticket: string; request: string } | null>(null);
   // "continue in the other agent" for this session
   const [handoffFor, setHandoffFor] = useState<SessionInfo | null>(null);
@@ -2612,17 +2615,29 @@ function App() {
   };
 
   // ---- a pipeline's view (PipelineView.tsx), over the canvas: from the Pipelines list, a frame's Open, an area's ⋯, a
-  // card's menu, a pane's or ⌘K. Its Edit shows the old Pipeline window's editing (PipelinePanel.tsx) ----
-  /** The landscape's wire edits, for the editing's pickers (Landscape's wireEditRef). */
+  // card's menu, a pane's or ⌘K. Its Edit turns on Edit mode (PipelineEditMode.tsx) ----
+  /** The landscape's choices for a wire's ends, for Edit mode's pickers (Landscape's wireEditRef). */
   const wireEditRef = useRef<WireEdits | null>(null);
+  /** Every pipeline's staged edits, kept in prefs so a view switch or a restart keeps them. */
+  const pipeDrafts = useDrafts((said) => lsSay(said));
+  /** What Edit mode on pipeline `id` stages into and asks of the window. */
+  const editHostFor = (id: string): EditHost => ({
+    ops: pipeDrafts.drafts[id] ?? [],
+    update: (f) => pipeDrafts.update(id, f),
+    session: knownSession,
+    choices: () => wireEditRef.current,
+    send: (wire, pending, body) => sendFromView(wire, pending, body),
+    onDone: () => setPipeEditing(null),
+  });
   /** The landscape's areas for the Pipelines list, in its order: each with its ticket, when it's a work item's. */
   const listAreas = (): ListArea[] => (landscapeLayout?.areas ?? []).filter((a) => a.key !== LOOSE_GROUP).map((a) => ({ key: a.key, title: areaTitle(a.key), ticket: ticketOfGroup(a.key) }));
-  const openPipelineView = (id: string, edit = false) => {
+  const openPipelineView = (id: string) => {
     setTab("sessions");
-    setPipeView((v) => (v?.id === id ? { id, edit: edit || v.edit } : { id, edit }));
+    setPipeView({ id });
   };
   const closePipelineView = () => {
     setPipeView(null);
+    setPipeEditing(null);
     if (document.activeElement?.closest(".pv") || keyboardNowhere()) armFocus(landscapeHome());
   };
   /**
@@ -2659,26 +2674,23 @@ function App() {
     if (!acts) return "The landscape isn't up to send it from: try again once it is";
     return acts.send(wire, pending, body);
   };
-  /** The view's Edit: the old Pipeline window's editing, on the area of the pipeline's first step, with Re-lay out. */
-  const pipelineEditor = (v: { steps: { id: string; area: string }[] }) => {
+  /** The view's ⋯ Save as template…: the pipeline's stages as Tidy lays them out, from its first step's area. */
+  const savePipelineOf = (v: { summary: { name: string }; steps: { id: string; area: string }[] }) => {
     const first = v.steps[0];
-    if (!first) return <div className="fp-note">Its steps aren't on the landscape, so there's nothing to edit here.</div>;
-    return (
-      <>
-        <div className="pv-edit-bar">
-          <span>Changes here apply at once.</span>
-          <button type="button" className="pv-btn sm" data-act="relayout" data-tip="Its steps in stage columns along its wires: the rest of the area stays put unless it's in the way — Undo puts it back" onClick={() => relayoutPipeline(first.id)}>
-            Re-lay out
-          </button>
-        </div>
-        {pipelinePanel(first.area === LOOSE_GROUP ? null : first.area, [first.id], (id) => {
-          const p = pipelineHolding(pipeListNow(), id);
-          if (p) openPipelineView(p.id, true);
-        })}
-      </>
-    );
+    const layout = layoutNow.current;
+    const shown = first && layout && first.area !== LOOSE_GROUP ? shownPipeline(layout, first.area, bookWires(), [first.id]).shown : null;
+    if (!shown) return lsSay(`${v.summary.name} isn't drawn on the landscape now (its area may be collapsed), so it can't be saved as a template from here`);
+    savePipelineTemplate(shown.stages);
   };
-  const pipeListNow = () => pipelineListNow().list?.pipelines ?? [];
+  /** The wires of the pipeline in Edit mode: a dragged end of one is staged, not moved (Landscape's draftWires). */
+  const draftWires = (() => {
+    const p = pipeEditing ? pipesRead.list?.pipelines.find((x) => x.id === pipeEditing) : undefined;
+    const links = wiresNow().state?.book?.links;
+    if (!p || !links) return undefined;
+    const steps = new Set(p.stepIds);
+    const id = p.id;
+    return { wires: new Set(Object.keys(links).filter((w) => steps.has(links[w].from) || steps.has(links[w].to))), stage: (wire: string, ends: { from?: string; to?: string }) => pipeDrafts.update(id, (o) => withRepoint(o, wire, ends)) };
+  })();
   /** In focus, session `s`'s ticket's stage chip (its own ticket, else its area's), which opens its Stages; null on no ticket. */
   const focusStageFor = (s: SessionInfo): { key: string; node: React.ReactNode } | null => {
     const id = ticketOfSession(s);
@@ -2696,8 +2708,8 @@ function App() {
       ),
     };
   };
-  /** The sessions selected on the landscape: the selected workspace's, and the steps. */
-  const selectedIds: ReadonlySet<string> = new Set([...(focused ? [focused] : []), ...selSteps]);
+  /** Where a pipeline's step is: running, not started, closed, or a teammate's. */
+  type StepWhere = ModelWhere | "theirs";
   const stepWhere = (s: SessionInfo): StepWhere => (s.planned ? "planned" : isRemote(s) ? "theirs" : sessions.some((x) => x.id === s.id) ? "running" : "closed");
   /** Session `s`'s card selected: a not-started step among the steps, a running workspace as the selected one; a closed one isn't selected. */
   const selectCard = (s: SessionInfo) => {
@@ -2715,24 +2727,6 @@ function App() {
   const revealCard = (s: SessionInfo) => {
     selectCard(s);
     if (stepWhere(s) !== "closed") revealWorkspace(s.id);
-  };
-  /** A not-started step's prompt saved from its row (steps:edit); settles with why not, or null. */
-  const savePrompt = async (s: SessionInfo, prompt: string): Promise<string | null> => {
-    let r: IpcResult<SessionInfo>;
-    try {
-      r = await window.mb.editStep(s.id, { prompt });
-    } catch (err) {
-      r = { error: err instanceof Error ? err.message : String(err) };
-    }
-    if (isErr(r)) return r.error;
-    await refresh();
-    lsSay(`Saved ${titleOf(r)}'s prompt`);
-    return null;
-  };
-  /** Remove step: a not-started or closed one through the bridging path (forgetStep); a running one stopped and forgotten (forgetSession), with Undo. */
-  const removeStep = (s: SessionInfo) => {
-    if (stepWhere(s) !== "running") return void forgetStep(s);
-    void forgetSession(s).then((r) => isErr(r as IpcResult<unknown>) && lsSay(`Couldn't remove ${titleOf(s)}: ${(r as { error: string }).error}`));
   };
   /**
    * A pipeline's stages as a template (pipelineTemplateOf), keeping `ticket`'s row of the stages that run once per ticket
@@ -2754,7 +2748,7 @@ function App() {
     return isErr(r) ? r : { draft: r, plan };
   };
   /**
-   * Save as template from a pipeline's window: its stages as a template holds them (draftPipeline), shown whole, what
+   * Save as template from a pipeline's view: its stages as a template holds them (draftPipeline), shown whole, what
    * was simplified said first; when its tickets' rows differ, the dialog offers which one to keep.
    */
   const savePipelineTemplate = (stages: PipelineStage[]) =>
@@ -2766,27 +2760,6 @@ function App() {
       };
       setTemplateSave({ draft: x.draft, leftOut: [], simplified: x.plan.simplified, ...(x.plan.differ ? { rows: { rows: x.plan.rows, ticket: x.plan.ticket!, choose } } : {}) });
     });
-  /** The Pipeline view's editing on `area`, showing the pipeline of the first of `prefer` in one; `onMember` its switcher. */
-  const pipelinePanel = (area: string | null, prefer: readonly (string | null | undefined)[], onMember: (id: string) => void) => (
-    <PipelinePanel
-      layout={landscapeLayout ?? { tiles: [], ghosts: [] }}
-      area={area}
-      prefer={prefer}
-      selected={selectedIds}
-      onMember={onMember}
-      name={(id) => ((x) => (x ? titleOf(x) : id))(knownSession(id))}
-      whereOf={stepWhere}
-      chip={pipelineUi.chip}
-      edits={() => wireEditRef.current}
-      busy={(id) => closedBusy.has(id)}
-      onReveal={revealCard}
-      onPrompt={savePrompt}
-      onStart={(s) => void askStartStep(s)}
-      onRemove={removeStep}
-      onAddStep={insertAfter}
-      onSaveTemplate={savePipelineTemplate}
-    />
-  );
   /**
    * Session `s`'s action `key` as its model has it, for what offers it outside the model's menus (the context chip,
    * the Changes tool, ⌘K), so none of them can run what the menus refuse.
@@ -3487,6 +3460,7 @@ function App() {
           onFocusFront={onFocusFront}
           frames={pipesRead.list ? { pipelines: pipesRead.list.pipelines, onOpen: (id) => openPipelineView(id) } : undefined}
           stageFor={focusStageFor}
+          draftWires={draftWires}
         />
         </BadgeContext.Provider>
         {/* in focus, tools dock on the left, in the side bar's slot (FocusPanel); the right edge's are the landscape's */}
@@ -4299,15 +4273,19 @@ function App() {
               stages={pipelines}
               areaTicket={ticketOfGroup}
               onStages={(t) => openStages(t, null)}
-              edit={!!pipeView.edit}
-              onEdit={(on) => setPipeView((v) => v && { ...v, edit: on })}
-              editor={pipelineEditor}
+              editing={pipeEditing === pipeView.id ? editHostFor(pipeView.id) : null}
+              onEdit={() => setPipeEditing(pipeView.id)}
+              onEditCanvas={(v) => framePipeline(v.summary)}
+              onRelayout={(v) => (v.steps[0] ? relayoutPipeline(v.steps[0].id) : lsSay(`${v.summary.name}'s steps aren't on the landscape`))}
+              onSaveTemplate={savePipelineOf}
               onClose={closePipelineView}
               onReveal={revealStep}
               onFrame={(v) => framePipeline(v.summary)}
               onSend={sendFromView}
             />
           )}
+          {/* Edit mode over the canvas, its view closed (On the canvas, or a step's Open) */}
+          {pipeEditing && pipeView?.id !== pipeEditing && <PipelineEditCanvas key={pipeEditing} id={pipeEditing} host={editHostFor(pipeEditing)} onRunSheet={() => openPipelineView(pipeEditing)} />}
           {panelOpen && (
             <BottomPanel
               states={runStates}
