@@ -1131,7 +1131,10 @@ async function landingOf(item: string, action: string): Promise<{ x: number; y: 
   await openTray();
   const b = actBtn(item, action);
   if (!b) return null;
-  const r = b.getBoundingClientRect();
+  // where a press takes the tray's button: its rounded corners take none, so the band between them
+  const box = b.getBoundingClientRect();
+  const round = parseFloat(getComputedStyle(b).borderTopRightRadius) || 0;
+  const r = { left: box.left + round, right: box.right - round, top: box.top, bottom: box.bottom, width: box.width - 2 * round, height: box.height };
   await clickOn(b);
   await sleep(700);
   // each of the dialog's controls the tray's button overlaps, at the middle of the overlap, where it's drawn on top there

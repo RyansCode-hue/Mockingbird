@@ -93,6 +93,18 @@
   /* with Reduce transparency: an opaque surface in the glass's place */
   --glass-solid: #22201d;
   --amber-glow: rgba(224, 163, 74, .18);
+  /* glass P3: what floats over everything (menus, popovers, Needs you, ⌘K, toasts, the dialogs' frames) is glass denser
+     than the chrome's, since anything can be under it, terminal text included; contrast.test.ts checks text on it over
+     the canvas, a card, a pane and a blurred patch of text, bare and under the dialogs' scrim. --overlay-bar is a dialog's
+     sticky head and foot: opaque, in the shade a dialog comes to over the scrim, so what scrolls under them is hidden
+     without a seam. Fields, prompts and lists in it stay solid (--field) */
+  --overlay-tint: rgba(28, 26, 24, .88);
+  --overlay: linear-gradient(180deg, var(--glass-hi), var(--glass-lo)), var(--overlay-tint);
+  --overlay-flat: linear-gradient(var(--glass-lo), var(--glass-lo)), var(--overlay-tint);
+  --overlay-bar: #1f1d1a;
+  --overlay-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 .5px rgba(0, 0, 0, .5), 0 20px 50px rgba(0, 0, 0, .5);
+  --scrim: rgba(10, 9, 8, .5);
+  --field: #191816;
 }
 
 /* light mode — same warm system, flipped (Settings → Theme) */
@@ -171,6 +183,12 @@
   --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 0 0 .5px rgba(0, 0, 0, .08), 0 18px 44px rgba(50, 40, 20, .16);
   --glass-solid: #f7f5f1;
   --amber-glow: rgba(209, 143, 46, .22);
+  /* glass P3 */
+  --overlay-tint: rgba(250, 248, 244, .78);
+  --overlay-bar: #f6f5f2;
+  --overlay-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 0 0 .5px rgba(0, 0, 0, .1), 0 18px 44px rgba(50, 40, 20, .18);
+  --scrim: rgba(40, 34, 24, .26);
+  --field: #ffffff;
 }
 
 /* Motion tokens (motion.ts): "Fluid", critically damped with no bounce. Only transform and opacity animate.
@@ -4954,6 +4972,165 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .pf-you { display: flex; align-items: center; gap: 5px; font-weight: 600; color: var(--amber-text); }
 .pf-you-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--amber); }
 .pf-open { height: 22px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--fill-2); font: 500 12px var(--ui); color: var(--text-1); }
+
+/* ==== glass P3: overlays and dialogs ====
+   Menus, popovers, Needs you, ⌘K, toasts and the dialogs' frames float over everything, so they're glass (--overlay, from
+   the tokens) blurred as the chrome is, each with one radius for its kind: 12 a menu, 14 a popover or a notice, 16 the
+   tray, ⌘K and a toast that can wrap, 18 a dialog, a capsule a one-line toast. What's read or typed into in them stays solid (--field): fields, prompts, templates, logs and the
+   lists picked from. This section restyles the overlays defined above; their classes, layout and behaviour are theirs.
+   Reduce transparency makes each opaque (--glass-solid). */
+:is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card) {
+  background: var(--overlay); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-line); box-shadow: var(--overlay-shadow);
+}
+/* a dialog is one flat shade, so its sticky head and foot (--overlay-bar) match it */
+:is(.modal, .bdetail) {
+  background: var(--overlay-flat); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-line); box-shadow: var(--overlay-shadow);
+}
+.modal-back, .scrim { background: var(--scrim); }
+@media (prefers-reduced-transparency: reduce) {
+  :is(.mb-menu, .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop, .mb-tip, .drag-label, .palette, .ls-note, .ls-hint, .ls-banner, .house-toast, .copy-toast, .scroll-toast, .ls-tour-card, .modal, .bdetail),
+  .mb-menu:is(.wp-pick, .wr-pop, .ls-keys), .scroll-toast.jump:hover {
+    background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .modal:not(.art-dlg) > :is(h3:first-child, .house-head:first-child, .row:last-child) { background: var(--glass-solid); }
+}
+
+/* ---- menus: MenuButton's lists, right-click and ⋯ menus, a Select's options ---- */
+.mb-menu { padding: 5px; border-radius: 12px; }
+.mb-menu button { padding: 5px 9px; border-radius: 7px; font-size: 12.5px; }
+.mb-menu button:hover, .mb-menu.mb-ctx button.active, .mb-menu button.mb-opt.active { background: var(--fill-2); color: var(--text-1); }
+.mb-ctx-h { padding: 8px 9px 3px; font: 500 11px var(--ui); letter-spacing: 0; color: var(--text-4); }
+.mb-ctx-sep { margin: 5px 9px; background: var(--line-med); }
+.mb-ctx-k { font-size: 11px; }
+.mb-opt-group { padding: 8px 9px 3px; font: 500 11px var(--ui); letter-spacing: 0; text-transform: none; }
+.mb-opt-desc { font-size: 11px; color: var(--text-3); }
+/* a field in a popover (a Select, a step's note or budget) is solid, as in a dialog */
+.mb-menu .mb-select, .mb-menu :is(.pv-mf-text, .pv-mf-in), .mb-menu input[type=text], .mb-menu textarea { background: var(--field); border-color: var(--line-strong); }
+.mb-menu .mb-select { border-radius: 8px; }
+
+/* ---- popovers: a wire's settings and send, its type picker, Finish step, a card's model, a pipeline step's menu, an
+   area's colour and members, the usage, status, context and What's new popovers ---- */
+.mb-menu:is(.wp-pick, .wr-pop, .ls-keys) { background: var(--overlay); border-color: var(--glass-line); box-shadow: var(--overlay-shadow); }
+.mb-menu:is(.wp-pick, .wr-pop, .mp-pop, .pv-menu, .ls-colour, .ls-members), .who-pop, .usage-pop, .wn-pop, .t2s-pop, .ctx-pop { border-radius: 14px; }
+.mb-menu:is(.wp-pick, .wr-pop) { padding: 14px 16px; }
+.who-pop { padding: 5px; }
+.who-row { padding: 6px 9px; border-radius: 7px; font-size: 12px; }
+.who-row:hover { background: var(--fill-2); }
+.usage-pop, .ctx-pop, .t2s-pop { padding: 14px 16px; }
+/* inside the glass chrome (the status pill, the corner capsule) a popover can't blur what's behind it, its parent's glass
+   being all its backdrop holds: it's opaque, as all glass is with Reduce transparency */
+.statusbar :is(.usage-pop, .who-pop), .side-chrome .wn-pop { background: var(--glass-solid); }
+/* the context popover's edge is its chip's tone; the rest of its frame is the glass's */
+.ctx-pop { border-top: 2px solid var(--amber); }
+.wr-tpl, .wr-files, .t2s-branch input[type=text] { background: var(--field); border-color: var(--line-strong); }
+.wr-tpl { border-radius: 8px; }
+.wr-files { border-radius: 7px; }
+.mb-menu.wr-pop button.wr-btn { border-radius: 8px; }
+.wr-seg { border-radius: 8px; background: var(--fill-subtle); }
+.mb-menu.wr-pop .wr-seg button { border-radius: 6px; }
+.mb-menu.wr-pop .wr-seg button[aria-pressed="true"] { background: var(--fill-2); }
+.wg-confirm { border-radius: 10px; border-color: var(--line-med); }
+.mb-menu .ls-colour-sw:hover { box-shadow: 0 0 0 2px var(--glass-solid), 0 0 0 3px var(--line-btn-hover); }
+.mb-menu .ls-colour-sw.on { box-shadow: 0 0 0 2px var(--glass-solid), 0 0 0 4px var(--acc); }
+.wn-head { padding: 14px 16px 8px; }
+.wn-head h3 { font-size: 13px; }
+
+/* tooltips (data-tip) and a drag's label */
+.mb-tip { padding: 5px 9px; border-radius: 8px; font-size: 11.5px; }
+.drag-label { border-radius: 8px; }
+
+/* ---- Needs you: its tray under the toolbar's button ---- */
+.mb-menu.ny-tray { border-radius: 16px; }
+.ny-head { padding: 12px 14px 10px; border-bottom-color: var(--line-med); }
+.ny-title { font-size: 13px; }
+.ny-item { padding: 10px 14px; }
+.ny-group { padding: 10px 14px 3px; }
+.ny-foot { padding: 7px 14px; }
+.ny-err { padding: 8px 14px; }
+.ny-none { padding: 14px; }
+.mb-menu.ny-tray .ny-acts button { padding: 4px 11px; border-radius: 8px; }
+.mb-menu.ny-tray .ny-acts button.ny-dismiss { padding: 4px 8px; }
+.mb-menu.ny-tray .ny-foot button.ny-undo { border-radius: 7px; }
+.ny-text code { background: var(--fill-2); }
+
+/* ---- the shortcuts sheet ---- */
+.mb-menu.ls-keys { border-radius: 16px; }
+.ls-keys-sec h4 { font: 500 11px var(--ui); text-transform: none; letter-spacing: 0; }
+
+/* ---- ⌘K and Quick open: the query in a solid field at the top, rows as rounded fills ---- */
+.palette { top: 72px; border-radius: 16px; }
+.palette .inrow { margin: 8px 8px 2px; padding: 9px 12px; border: 1px solid var(--line-med); border-radius: 10px; background: var(--field); }
+.palette .results { padding: 4px 6px 6px; }
+.palette .grp { padding: 8px 10px 4px; font: 500 11px var(--ui); letter-spacing: 0; text-transform: none; }
+.palette .grp-div { margin: 6px 10px; }
+.palette .row { padding: 7px 10px; border-left: 0; border-radius: 8px; }
+.palette .row.sel { background: var(--fill-2); }
+.palette .row .lab { font-size: 13px; }
+.palette .row .state { font-size: 10.5px; }
+.palette .pfoot { padding: 9px 16px; background: transparent; border-top-color: var(--line-med); font-size: 10px; }
+
+/* ---- toasts and notices ---- */
+.ls-note { max-width: min(640px, calc(100% - 32px)); padding: 7px 14px; border-radius: 16px; }
+.copy-toast, .scroll-toast, .ls-hint { padding: 4px 12px; border-radius: 999px; }
+.scroll-toast.jump:hover { background: var(--overlay); border-color: var(--teal); }
+.house-toast { border-radius: 12px; }
+/* the landscape's notices (its layout file's problems): cards inset over the canvas, above the landscape */
+.ls-banners { gap: 6px; padding: 0 10px 8px; background: transparent; }
+.ls-banner { padding: 8px 10px 8px 14px; border-radius: 14px; font-size: 12px; }
+.ls-banner button.outline { padding: 3px 10px; border-radius: 8px; font-size: 11.5px; }
+
+/* ---- dialogs ---- */
+.modal { padding: 20px 22px; border-radius: 18px; }
+.modal h3 { font-size: 14px; }
+.modal .sub-h { font-size: 11.5px; color: var(--text-3); }
+.modal label, .ns-k, .tp-k, .tp-tk-state, .help-sec, .wi-sec, .wi-form label { font: 500 11.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.modal label { margin: 14px 0 6px; }
+/* fields and what's read at length are solid */
+.modal input[type=text], .modal textarea, .modal .mb-select, .import-search, .wi-form :is(input[type=text], .mb-select, textarea) { background: var(--field); border-color: var(--line-strong); border-radius: 8px; }
+.modal :is(.pick-list, .ns-rooms, .tp-tk-list, .close-many-list, .upd-log, .rollup-md), .ns-chosen { background: var(--field); border-radius: 10px; }
+.modal .pick-list, .modal .tp-tk-list { border-color: var(--line-strong); }
+.modal.tp .mb-select, .modal.tp textarea.tp-prompt, .tp-file, .tp-fixed, .pl select, .pl :is(textarea, input[type=text]) { background: var(--field); }
+.modal.tp .mb-select, .tp-fixed { border-radius: 7px; }
+.modal.tp textarea.tp-prompt { border-radius: 8px; }
+.pl-gate, .pl-form, .pl-drafts, .pl-list { border-color: var(--line-med); border-radius: 12px; padding: 10px 12px; }
+/* a dialog taller than the window scrolls under its title and its closing buttons */
+.modal:not(.art-dlg) > :is(h3:first-child, .house-head:first-child) { top: -20px; margin: -20px -22px 0; padding: 20px 22px 8px; background: var(--overlay-bar); }
+.modal:not(.art-dlg) > .row:last-child { bottom: -20px; margin: 10px -22px -20px; padding: 12px 22px 20px; background: var(--overlay-bar); }
+/* the closing buttons: one row, one height, the main one filled */
+.modal .row { gap: 8px; margin-top: 18px; }
+.modal .row button, .ns-foot button:not(.ns-ghost), .tp-foot button { min-height: 30px; padding: 5px 14px; border-radius: 9px; font-size: 12px; }
+.pl .row button, .pl .mini { border-radius: 7px; }
+.modal .row button.link, .modal .row button.icon { min-height: 0; padding: 0; border-radius: 0; }
+.modal .row button.primary.cta, .ns-foot button.primary.cta { padding: 5px 22px; }
+.modal .preset-chips button { border-radius: 8px; }
+/* the Stages dialog's current step: its dot ringed in the dialog's shade */
+.modal .pl-step.on .pl-dot { box-shadow: inset 0 0 0 3px var(--overlay-bar); }
+/* choices (the close dialog's) as rounded rows */
+.opt { padding: 10px 12px; border-radius: 10px; border-color: var(--line-med); }
+.opt.sel { border-color: var(--line-btn-hover); background: var(--fill-2); }
+/* a segmented control in a dialog: the toolbar's, a lit segment on a quiet track */
+.modal .seg, .bdetail .seg { padding: 3px; border-radius: 9px; background: var(--fill-subtle); }
+.modal .seg button, .bdetail .seg button { border-radius: 7px; }
+:is(.modal, .bdetail) .seg button.on, :is(.modal, .bdetail) .seg button.on:hover { background: var(--fill-2); color: var(--text-1); }
+/* dialogs laid out as a head, a body and a foot: the head and foot are the frame's, the foot's buttons at its end */
+.ns-head, .tp-head { padding: 16px 20px 12px; border-bottom-color: var(--line-med); }
+.ns-head h3, .tp-head h3 { font: 600 14px var(--ui); }
+.ns-foot, .tp-foot { padding: 12px 20px; background: transparent; border-top-color: var(--line-med); }
+.ns-sec, .tp-sec { border-bottom-color: var(--line-med); }
+.ns-sec { padding: 14px 0; }
+.ns-k { padding-top: 7px; }
+/* a plan's sketch: its steps as cards on the dialog's glass */
+.tp-box, .tp-chip.plain { background: var(--card); }
+.tp-box { border-color: var(--card-line); border-radius: 8px; box-shadow: var(--card-shadow); }
+.tp-box.per { box-shadow: 3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--line-btn), var(--card-shadow); }
+.tp-box .s { color: var(--text-4); }
+/* a work item's detail (the Dashboard's dialog) */
+.bdetail { border-radius: 18px; }
+.bdetail .hd { padding: 14px 18px; }
+/* the tour's card */
+.ls-tour-card { border-radius: 16px; border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
 
 /* the strip's right end: the step's ticket's stage, after its round */
 .ls-strip-trail { display: flex; align-items: center; }

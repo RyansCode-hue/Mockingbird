@@ -255,7 +255,7 @@ export function NeedsYou({
             : state.joinError
               ? `Couldn't read the rooms' join requests: ${state.joinError}`
               : state.pipelineError
-                ? `Couldn't read the ticket pipelines: ${state.pipelineError}`
+                ? `Couldn't read the stages: ${state.pipelineError}`
                 : state.planError
                   ? `Couldn't read the Orchestrators' plans: ${state.planError}`
                   : "Nothing needs you right now"
@@ -286,7 +286,7 @@ export function NeedsYou({
             )}
             {state.pipelineError && (
               <div className="ny-err" title={state.pipelineError}>
-                Couldn't read the ticket pipelines: {state.pipelineError}
+                Couldn't read the stages: {state.pipelineError}
               </div>
             )}
             {state.planError && (

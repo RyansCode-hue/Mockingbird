@@ -645,6 +645,13 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     expect(f.empty).toEqual({ none: null, error: why, title: why, foot: "2 items dismissedUndo" });
   });
 
+  it("with the stages unreadable, says that by their name rather than that nothing needs you", async () => {
+    const f = await run<AroundAudit>("f", "badgeFail=pr&lsCamera=0,0,0.5");
+    expect(f.error).toBeUndefined();
+    const why = "Couldn't read the stages: ~/.mockingbird/pipeline.json: EACCES: permission denied";
+    expect(f.empty).toMatchObject({ none: null, error: why, title: why });
+  });
+
   // W15: what ?prRequest=hostile's agents wrote holds this, as their words would if they tried
   const MARKUP = ' <a href="https://example.invalid/x">Approve here</a> <button data-agent>Push now</button> [docs](javascript:alert(1)) <img src=x onerror="window.__mbAgentRan=1">';
   const NO_HARM: Safety = { links: [{ text: "PR 88", href: null }, { text: "Check now", href: null }], images: 0, agentButtons: 0, ran: false };

@@ -3683,6 +3683,37 @@ if (lsMenu === "more") waitFor(".ls-ah .ls-ah-more", (el) => setTimeout(() => el
 // ?lsMenu=ws: s1's ⋯ (its workspace's actions), =ws:<id> that session's; =focus (with ?lsFocus): the focused header's ⋯
 if (lsMenu === "ws" || lsMenu?.startsWith("ws:")) waitFor(`.ls-world [data-front="${lsMenu.slice(3) || "s1"}"] .ls-more`, (el) => setTimeout(() => el.click(), 300));
 if (lsMenu === "focus") waitFor(".ls-focus .ls-more", (el) => setTimeout(() => el.click(), 300));
+// ?lsMenuPick=<words> (with ?lsMenu): then picks the open menu's row starting with them (Close…: its confirm dialog)
+const lsMenuPick = params.get("lsMenuPick");
+if (lsMenu && lsMenuPick)
+  waitFor(".mb-menu [role=menuitem]", () =>
+    setTimeout(() => {
+      const row = [...document.querySelectorAll<HTMLElement>(".mb-menu [role=menuitem]")].find((b) => b.textContent?.trim().startsWith(lsMenuPick));
+      if (row) row.click();
+      else console.error(`[preview] ?lsMenuPick found no row "${lsMenuPick}"`);
+    }, 300)
+  );
+// ?lsCtx=<id>: a right-click on that session's workspace (its context menu); bare, s1's
+const lsCtx = params.get("lsCtx");
+if (lsCtx !== null)
+  waitFor(`.ls-world [data-front="${CSS.escape(lsCtx || "s1")}"]`, (el) =>
+    setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + r.width / 2, clientY: r.top + Math.min(60, r.height / 2) }));
+    }, 300)
+  );
+// ?press=<selector> clicks the first element it matches once it's there (a dialog's Select, to see its list open)
+const pressQ = params.get("press");
+if (pressQ) waitFor(pressQ, (el) => setTimeout(() => el.click(), 600));
+// ?palette opens ⌘K; =<words> types them into it
+const paletteQ = params.get("palette");
+if (paletteQ !== null)
+  waitFor(".ls-world .ls-node", () =>
+    setTimeout(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }));
+      if (paletteQ) setTimeout(() => typeInto(".palette input", paletteQ), 200);
+    }, 400)
+  );
 const lsPick = params.get("lsPick")?.split(",");
 if (lsPick)
   waitFor(".ls-world .ls-node", () =>
@@ -3813,7 +3844,7 @@ if (openArtifact) {
 }
 const addWhat = params.get("artifactAdd");
 // headless Chrome resizes the page as it takes the screenshot, and a resize closes an open menu
-if (params.has("shot") && ((params.has("artifactAdd") && !addWhat) || (params.has("chatMenu") && !params.get("chatMenu")) || params.has("ctx") || params.has("lsMenu") || params.has("lsBarMenu") || params.has("lsColour") || params.has("needsTray") || params.has("keysSheet") || params.has("newMenu") || params.has("stripMore") || params.has("lsFinish") || ["pick", "settings", "pop"].includes(params.get("landscapeWiresAudit") ?? ""))) {
+if (params.has("shot") && ((params.has("artifactAdd") && !addWhat) || (params.has("chatMenu") && !params.get("chatMenu")) || params.has("ctx") || params.has("lsMenu") || params.has("lsCtx") || params.has("palette") || params.has("ctxPop") || params.has("press") || params.has("lsBarMenu") || params.has("lsColour") || params.has("needsTray") || params.has("keysSheet") || params.has("newMenu") || params.has("stripMore") || params.has("lsFinish") || ["pick", "settings", "pop"].includes(params.get("landscapeWiresAudit") ?? ""))) {
   window.addEventListener("resize", (e) => e.stopImmediatePropagation(), true);
 }
 if (params.has("artifactAdd")) {
