@@ -668,7 +668,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
 
     // Open: the PR form in the pipeline dialog, the keyboard in it, on the session that asked (main's record, not the
     // request's own `session`), its words the agent's and marked so
-    expect(p.opened).toMatchObject({ tray: false, dialog: "#5101 Org dropdowns remember the last org", keyboard: "dialog" });
+    expect(p.opened).toMatchObject({ tray: false, dialog: "Stages — #5101 Org dropdowns remember the last org", keyboard: "dialog" });
     const form = p.opened.form!;
     expect(form.from).toBe("s3");
     expect(form.asked).toMatch(/^Asked for by Coder's agent, .+\. Nothing is pushed or opened until you press Push and open PR\.$/);
@@ -711,7 +711,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     expect(p.afterPush).toEqual(["ticket:5102", "s:s8"]);
 
     // the ticket at your stakeholder testing: Open shows its pipeline and makes nothing; Approve is pipeline:approve
-    expect(p.stakeholder).toEqual({ dialog: "#5102 Pathways quick view freezes", keyboard: "dialog", steps: ["Record feedback…", "Approve"], calls: [] });
+    expect(p.stakeholder).toEqual({ dialog: "Stages — #5102 Pathways quick view freezes", keyboard: "dialog", steps: ["Record feedback…", "Approve"], calls: [] });
     expect(p.approved).toEqual({ said: "Approved. UI preview: no agent is told", stage: "Approved", calls: [{ fn: "pipelineApprove", args: ["5102"] }] });
     expect(p.approvedClosed).toEqual({ keyboard: "button" });
   });
@@ -720,7 +720,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     const t = await run<PatchNotesAudit>("t", "prRequest=notes,hostile&lsCamera=0,0,0.5");
     expect(t.error).toBeUndefined();
     expect(t.tray.items.find((i) => i.id === "ticket:5102")).toMatchObject({ kind: "ticket", meta: "Ticket · #5102", text: "#5102's patch notes are drafted" });
-    expect(t.opened).toMatchObject({ dialog: "#5102 Pathways quick view freezes", keyboard: "dialog", calls: [] });
+    expect(t.opened).toMatchObject({ dialog: "Stages — #5102 Pathways quick view freezes", keyboard: "dialog", calls: [] });
     expect(t.opened.panel).toMatchObject({ by: "drafted by Verifier's agent", buttons: ["Copy", "Discard", "Post to ADO"], listed: [], steps: ["Done"] });
     expect(t.opened.panel.text).toMatch(/^Pathways' quick view no longer freezes/);
     expect(t.opened.panel.text).toContain(MARKUP);

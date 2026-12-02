@@ -1067,7 +1067,7 @@ async function growAudit(out: Record<string, unknown>): Promise<void> {
 async function gatesAudit(env: WiresAuditEnv, out: Record<string, unknown>): Promise<void> {
   const start = env.calls.length;
   const since = (fn: string) => env.calls.slice(start).filter((c) => c.fn === fn).map((c) => c.args);
-  const fns = (mark: number) => env.calls.slice(mark).map((c) => c.fn).filter((f) => /^wires|^pipeline|^resumeCost/.test(f) && f !== "wiresGet");
+  const fns = (mark: number) => env.calls.slice(mark).map((c) => c.fn).filter((f) => /^wires|^pipeline|^resumeCost/.test(f) && f !== "wiresGet" && !/^pipelines(List|Get)$/.test(f));
   if (new URLSearchParams(location.search).get("lsGates") === "limit") {
     await clickAt(dotMid(W("loop")));
     await sleep(700);
