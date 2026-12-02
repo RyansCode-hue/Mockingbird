@@ -6,9 +6,9 @@ import { isObj, own } from "../shared/landscape";
 import {
   backEdit,
   checkDraft,
-  DRAFT_MAX,
   isDraftKey,
   placedBackOf,
+  readDraft,
   specOfStep,
   type AppliedEdit,
   type AppliedHistory,
@@ -22,10 +22,11 @@ import {
   type WireEnds,
 } from "../shared/pipelineDraft";
 import { insertDefaults, insertSpec, insertWiring, readModelChange, readStepEdit, worksInWorktree } from "../shared/pipelineEdit";
-import { AGENT_KINDS, AGENT_NAME, topOfKey, type AgentKind, type InsertStepRequest, type ModelCatalog, type ModelSet, type SessionInfo, type StepInserted } from "../shared/types";
-import { isSending, parseWireSettings, WIRE_TYPES, type Wire, type WireType } from "../shared/wires";
+import { AGENT_NAME, topOfKey, type AgentKind, type InsertStepRequest, type ModelCatalog, type ModelSet, type SessionInfo, type StepInserted } from "../shared/types";
+import { isSending, type Wire } from "../shared/wires";
 
 export { readModelChange, readStepEdit } from "../shared/pipelineEdit";
+export { readDraft } from "../shared/pipelineDraft";
 
 export interface PipelineEditDeps {
   sessions: Pick<SessionManager, "list" | "resumable" | "planned" | "editPlanned" | "setClosedModel" | "relaunchWith" | "planStep">;
@@ -93,85 +94,6 @@ export function modelRefusal(agent: AgentKind, model: string | null | undefined,
     if (!offered.efforts.includes(effort)) return `${name} takes no “${effort}” effort: ${offered.efforts.join(", ")}.`;
   }
   return null;
-}
-
-const INSERT_KEYS = ["kind", "key", "after", "before", "title", "agent", "model", "effort", "prompt", "repoPath", "worktree"];
-const OP_KEYS: Record<DraftOp["kind"], readonly string[]> = {
-  insertStep: INSERT_KEYS,
-  editStep: ["kind", "step", "edit"],
-  setModel: ["kind", "step", "change"],
-  repoint: ["kind", "wire", "from", "to"],
-  addWire: ["kind", "key", "from", "to", "type", "settings"],
-  removeWire: ["kind", "wire"],
-};
-
-/** A step or wire a change names: a session's or wire's id, or a new one's draft key. */
-function ref(v: unknown, what: string): string {
-  if (typeof v !== "string" || !v || v.length > 80) throw new Error(`its ${what} is a session's or wire's id, or a new one's key`);
-  return v;
-}
-const optionalRef = (v: unknown, what: string): string | undefined => (v === undefined || v === null ? undefined : ref(v, what));
-const textOrNull = (v: unknown, what: string): string | null | undefined => {
-  if (v !== undefined && v !== null && typeof v !== "string") throw new Error(`its ${what} is text, or null`);
-  return v as string | null | undefined;
-};
-
-/** One change of a draft from another process, checked for its shape: what it names is checked against the book next. */
-function readOp(raw: unknown): DraftOp {
-  if (!isObj(raw) || typeof raw.kind !== "string" || !Object.hasOwn(OP_KEYS, raw.kind)) throw new Error(`it isn't a change: a change is one of ${Object.keys(OP_KEYS).join(", ")}`);
-  const kind = raw.kind as DraftOp["kind"];
-  const extra = Object.keys(raw).find((k) => !OP_KEYS[kind].includes(k));
-  if (extra) throw new Error(`${kind} has no ${JSON.stringify(extra)}`);
-  switch (kind) {
-    case "insertStep": {
-      if (!isDraftKey(raw.key)) throw new Error('a new step\'s key is "new:" and a name');
-      if (typeof raw.title !== "string") throw new Error("a new step's title is text");
-      if (raw.agent !== undefined && !AGENT_KINDS.includes(raw.agent as AgentKind)) throw new Error(`there's no agent ${JSON.stringify(raw.agent)}: a step runs Claude or Codex`);
-      if (raw.worktree !== undefined && typeof raw.worktree !== "boolean") throw new Error("whether a step works in a worktree of its own is true or false");
-      const op: DraftOp = { kind, key: raw.key, title: raw.title };
-      const after = optionalRef(raw.after, "after");
-      const before = optionalRef(raw.before, "before");
-      if (after) op.after = after;
-      if (before) op.before = before;
-      if (raw.agent !== undefined) op.agent = raw.agent as AgentKind;
-      for (const k of ["model", "effort", "prompt", "repoPath"] as const) {
-        const v = textOrNull(raw[k], k);
-        if (v !== undefined) op[k] = v;
-      }
-      if (raw.worktree !== undefined) op.worktree = raw.worktree as boolean;
-      return op;
-    }
-    case "editStep":
-      return { kind, step: ref(raw.step, "step"), edit: readStepEdit(raw.edit) };
-    case "setModel":
-      return { kind, step: ref(raw.step, "step"), change: readModelChange(raw.change) };
-    case "repoint": {
-      const from = optionalRef(raw.from, "from");
-      const to = optionalRef(raw.to, "to");
-      return { kind, wire: ref(raw.wire, "wire"), ...(from ? { from } : {}), ...(to ? { to } : {}) };
-    }
-    case "addWire": {
-      if (raw.key !== undefined && !isDraftKey(raw.key)) throw new Error('a new wire\'s key is "new:" and a name');
-      if (!WIRE_TYPES.includes(raw.type as WireType)) throw new Error(`there's no wire type ${JSON.stringify(raw.type)}`);
-      const settings = raw.settings === undefined ? undefined : parseWireSettings(raw.settings);
-      return { kind, ...(raw.key ? { key: raw.key as string } : {}), from: ref(raw.from, "from"), to: ref(raw.to, "to"), type: raw.type as WireType, ...(settings ? { settings } : {}) };
-    }
-    case "removeWire":
-      return { kind, wire: ref(raw.wire, "wire") };
-  }
-}
-
-/** A draft from another process (pipelines:check, pipelines:apply), checked for its shape, or throws naming the change that isn't one. */
-export function readDraft(raw: unknown): DraftOp[] {
-  if (!Array.isArray(raw)) throw new Error("A draft is a list of changes");
-  if (raw.length > DRAFT_MAX) throw new Error(`A draft holds at most ${DRAFT_MAX} changes: apply some of them first`);
-  return raw.map((o, i) => {
-    try {
-      return readOp(o);
-    } catch (err) {
-      throw new Error(`Change ${i + 1}: ${errText(err)}`, { cause: err });
-    }
-  });
 }
 
 /** A pipeline's id as History keys it, or throws. */

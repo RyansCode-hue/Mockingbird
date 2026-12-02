@@ -7,6 +7,9 @@ import { useEscape } from "./useEscape";
 import { useArrivalGuard } from "./answerGuard";
 import { activityLine, clock, DOT_COLOUR, firstToSend, originLine, percentOf, progressLine, readyItems, recoveredLine, runBanner, runOn, runPill, sentReadyLine, sheetRows, shownFor, TONE_COLOUR, type SheetRow, type WireRow } from "./pipelineViewModel";
 import { pipeCall, RunBannerView, RunControls, RunPanel, SaidLine, StepMenu, type Said } from "./PipelineRun";
+import { AnchoredPopover } from "./Popover";
+import { ChangesPanel, EditForms, EditNotice, EditToolbar, HealthPanel, NewStepLine, NewWireLine, PipelineEditFloat, StepEditButton, useEditMode, WireEditButtons, type EditHost } from "./PipelineEditMode";
+import { editRows } from "./pipelineEditModel";
 
 /** Pipeline `id` as main has it now (pipelines:get), read again whenever the pipelines may have changed. */
 export function usePipelineView(id: string): { view: View | null; error: string | null } {
@@ -36,6 +39,13 @@ export function usePipelineView(id: string): { view: View | null; error: string 
   return st.id === id ? st : { view: null, error: null };
 }
 
+/** Edit mode on pipeline `id` over the canvas, its view closed (PipelineEditFloat): the view read as the view reads it. */
+export function PipelineEditCanvas({ id, host, onRunSheet }: { id: string; host: EditHost; onRunSheet: () => void }) {
+  const { view } = usePipelineView(id);
+  const m = useEditMode({ id, view, host });
+  return m ? <PipelineEditFloat m={m} name={view?.summary.name ?? "the pipeline"} onRunSheet={onRunSheet} /> : null;
+}
+
 export interface PipelineViewProps {
   id: string;
   /** Every ticket's stage (usePipelines). */
@@ -44,10 +54,15 @@ export interface PipelineViewProps {
   areaTicket: (key: string) => { id: string; title: string } | null;
   /** A ticket's Stages dialog. */
   onStages: (ticket: { id: string; title: string }) => void;
-  /** Its Edit: the editing that will move into the pipeline's edit mode, until then the old window's (PipelinePanel.tsx). */
-  edit: boolean;
-  onEdit: (on: boolean) => void;
-  editor: (v: View) => ReactNode;
+  /** Edit mode on it (PipelineEditMode.tsx): what's staged and what staging needs; null while it's off. */
+  editing: EditHost | null;
+  /** Its Edit: Edit mode on. */
+  onEdit: () => void;
+  /** Edit mode's On the canvas: this view closed and the pipeline framed, still editing. */
+  onEditCanvas: (v: View) => void;
+  /** Its ⋯'s Re-lay out on the canvas, and Save as template… */
+  onRelayout: (v: View) => void;
+  onSaveTemplate: (v: View) => void;
   onClose: () => void;
   /** A step's Open: its card selected and brought into view on the canvas. */
   onReveal: (step: string) => void;
@@ -65,8 +80,9 @@ export interface PipelineViewProps {
  * tickets' stages, its progress, and its run sheet: each step in stage order with its state, model and the wires out of
  * it, each wire's state beside it. A wire row selected shows, at the side, the message waiting there (Edit message,
  * Send: exactly what's shown, through the landscape's send path) or the last that went along it; a step's, its start
- * prompt. Under that, what happened (Activity). Edit shows the step editing the old Pipeline window had. Its unattended
- * run's controls, banner and panel, and each step's ⋯ recoveries, are PipelineRun.tsx's.
+ * prompt. Under that, what happened (Activity). Its unattended run's controls, banner and panel, and each step's ⋯
+ * recoveries, are PipelineRun.tsx's. Edit turns on Edit mode (PipelineEditMode.tsx): its toolbar in place of the
+ * header's controls, Changes and Health in the aside, and each row's edits staged.
  */
 export function PipelineView(p: PipelineViewProps) {
   const { view, error } = usePipelineView(p.id);
@@ -93,6 +109,8 @@ export function PipelineView(p: PipelineViewProps) {
   const [setup, setSetup] = useState(false);
   const [menu, setMenu] = useState<{ step: string; anchor: HTMLElement } | null>(null);
   const going = useRef(false);
+  const [more, setMore] = useState<HTMLElement | null>(null);
+  const m = useEditMode(p.editing ? { id: p.id, view, host: p.editing } : null);
   /** One run control at a time: `f`'s answer said, a failure as `failed`; settles with whether it went. */
   const control = async (what: string, f: () => Promise<Said | null | { error: string }>, failed: string): Promise<boolean> => {
     if (going.current) return false;
@@ -240,28 +258,51 @@ export function PipelineView(p: PipelineViewProps) {
               )}
         </div>
         <span className="pv-gap" />
-        <RunControls
-          run={s.run}
-          ready={ready}
-          busy={busy}
-          sendReadyWhyOff={editing ?"Send or undo your edited message first: Send all ready sends each message as it waits" : null}
-          canResume={!!banner?.resume}
-          onSwitch={switchRun}
-          onPause={pause}
-          onResume={resume}
-          onSendReady={sendReady}
-        />
-        <div className="pv-show" role="group" aria-label="Show it">
-          <button type="button" className="on" aria-pressed="true">
-            Run sheet
-          </button>
-          <button type="button" aria-pressed="false" data-act="canvas" data-tip="Close this view and frame the pipeline on the canvas" onClick={() => p.onFrame(view)}>
-            On the canvas
-          </button>
-        </div>
-        <button type="button" className={`pv-btn ${p.edit ? "on" : ""}`} aria-pressed={p.edit} data-act="edit" data-tip="Its steps' prompts, models and handoffs, and adding or removing a step" onClick={() => p.onEdit(!p.edit)}>
-          {p.edit ? "Done editing" : "Edit"}
-        </button>
+        {m ? (
+          <EditToolbar m={m} name={s.name} place="sheet" onPlace={() => p.onEditCanvas(view)} />
+        ) : (
+          <>
+            <RunControls
+              run={s.run}
+              ready={ready}
+              busy={busy}
+              sendReadyWhyOff={editing ? "Send or undo your edited message first: Send all ready sends each message as it waits" : null}
+              canResume={!!banner?.resume}
+              onSwitch={switchRun}
+              onPause={pause}
+              onResume={resume}
+              onSendReady={sendReady}
+            />
+            <div className="pv-show" role="group" aria-label="Show it">
+              <button type="button" className="on" aria-pressed="true">
+                Run sheet
+              </button>
+              <button type="button" aria-pressed="false" data-act="canvas" data-tip="Close this view and frame the pipeline on the canvas" onClick={() => p.onFrame(view)}>
+                On the canvas
+              </button>
+            </div>
+            <button type="button" className="pv-btn" data-act="edit" data-tip="Stage changes to its steps and wires, checked as you go; nothing changes until Apply" onClick={p.onEdit}>
+              Edit
+            </button>
+            <button type="button" className={`pv-more ${more ? "on" : ""}`} aria-label="More: Re-lay out on the canvas, Save as template" aria-haspopup="dialog" aria-expanded={!!more} data-act="view-more" onClick={(e) => setMore(more ? null : e.currentTarget)}>
+              ⋯
+            </button>
+            {more && (
+              <AnchoredPopover anchor={more} align="end" refit className="pv-menu" label={`${s.name}: more`} onClose={() => setMore(null)}>
+                <div role="menu" aria-label="More">
+                  <button type="button" role="menuitem" className="pv-mi" data-item="relayout" onClick={() => (setMore(null), p.onRelayout(view))}>
+                    <span className="pv-mi-t">Re-lay out on the canvas</span>
+                    <span className="pv-mi-d">Its steps in stage columns along its wires; Undo puts it back</span>
+                  </button>
+                  <button type="button" role="menuitem" className="pv-mi" data-item="save-template" onClick={() => (setMore(null), p.onSaveTemplate(view))}>
+                    <span className="pv-mi-t">Save as template…</span>
+                    <span className="pv-mi-d">Its steps and wires, to lay out again on another ticket</span>
+                  </button>
+                </div>
+              </AnchoredPopover>
+            )}
+          </>
+        )}
         <button type="button" className="pv-x" aria-label="Close the pipeline" data-tip="Close (Esc)" onClick={p.onClose}>
           <CloseIcon />
         </button>
@@ -274,27 +315,51 @@ export function PipelineView(p: PipelineViewProps) {
       </div>
       {banner && <RunBannerView b={banner} title={banner.step ? (titleOf(banner.step) ?? null) : null} busy={busy} onOpen={() => banner.step && p.onReveal(banner.step)} onRetry={() => banner.step && retry(banner.step)} onNewBudget={() => setSetup(true)} />}
       {runSaid && <SaidLine said={runSaid} onDismiss={() => setRunSaid(null)} />}
+      {m && <EditNotice m={m} />}
       {error && (
         <div className="pv-err" role="alert">
           Couldn't read it again: {error}. What's below is how it was.
         </div>
       )}
       <div className="pv-body">
-        <div className="pv-sheet" role="list" aria-label="Its steps, in order, with the wires between them">
-          {rows.map((r) => (
-            <SheetLine
-              key={r.kind === "wire" ? `w:${r.key}` : `s:${r.id}`}
-              r={r}
-              on={(r.kind === "wire" ? r.key : r.id) === selected}
-              sending={r.kind === "wire" && sending === r.key}
-              menuOpen={r.kind === "step" && menu?.step === r.id}
-              onPick={() => setPicked(r.kind === "wire" ? r.key : r.id)}
-              onReveal={() => r.kind === "step" && p.onReveal(r.id)}
-              onSend={() => r.kind === "wire" && r.send && void send(r.send)}
-              onMenu={(anchor) => r.kind === "step" && setMenu(menu?.step === r.id ? null : { step: r.id, anchor })}
-            />
-          ))}
-          {menu && menuStep && (
+        <div className={`pv-sheet ${m ? "pe-sheet" : ""}`} role="list" aria-label="Its steps, in order, with the wires between them">
+          {m
+            ? editRows(rows, m.ops, (sid) => titleOf(sid) ?? p.editing?.session(sid)?.title ?? sid).map((r) =>
+                r.kind === "newStep" ? (
+                  <NewStepLine key={`n:${r.key}`} m={m} r={r} />
+                ) : r.kind === "newWire" ? (
+                  <NewWireLine key={`nw:${r.key}`} m={m} r={r} />
+                ) : (
+                  <SheetLine
+                    key={r.kind === "wire" ? `w:${r.key}` : `s:${r.id}`}
+                    r={r}
+                    mark={r.mark}
+                    movedTo={r.kind === "wire" ? r.movedTo : null}
+                    edit={r.kind === "step" ? <StepEditButton m={m} step={r.id} /> : <WireEditButtons m={m} r={r} />}
+                    on={(r.kind === "wire" ? r.key : r.id) === selected}
+                    sending={false}
+                    menuOpen={false}
+                    onPick={() => setPicked(r.kind === "wire" ? r.key : r.id)}
+                    onReveal={() => undefined}
+                    onSend={() => undefined}
+                    onMenu={() => undefined}
+                  />
+                )
+              )
+            : rows.map((r) => (
+                <SheetLine
+                  key={r.kind === "wire" ? `w:${r.key}` : `s:${r.id}`}
+                  r={r}
+                  on={(r.kind === "wire" ? r.key : r.id) === selected}
+                  sending={r.kind === "wire" && sending === r.key}
+                  menuOpen={r.kind === "step" && menu?.step === r.id}
+                  onPick={() => setPicked(r.kind === "wire" ? r.key : r.id)}
+                  onReveal={() => r.kind === "step" && p.onReveal(r.id)}
+                  onSend={() => r.kind === "wire" && r.send && void send(r.send)}
+                  onMenu={(anchor) => r.kind === "step" && setMenu(menu?.step === r.id ? null : { step: r.id, anchor })}
+                />
+              ))}
+          {!m && menu && menuStep && (
             <StepMenu
               pipeline={id}
               step={menuStep}
@@ -310,9 +375,10 @@ export function PipelineView(p: PipelineViewProps) {
           {!rows.length && <div className="pv-note">Its steps aren't on the landscape.</div>}
         </div>
         <aside className="pv-aside">
-          {p.edit ? (
-            <div className="pv-edit" aria-label="Edit the pipeline">
-              {p.editor(view)}
+          {m ? (
+            <div className="pe-aside" aria-label="What's staged, and its health">
+              <ChangesPanel m={m} />
+              <HealthPanel m={m} />
             </div>
           ) : (
             <>
@@ -378,6 +444,7 @@ export function PipelineView(p: PipelineViewProps) {
           )}
         </aside>
       </div>
+      {m && <EditForms m={m} onReveal={p.onReveal} />}
     </section>
   );
 }
@@ -385,6 +452,9 @@ export function PipelineView(p: PipelineViewProps) {
 /** One run sheet row: a step (status dot, title, ticket, agent and model, state, Open, its ⋯ menu) or a wire (glyph, where it goes, state, Preview and Send). */
 function SheetLine({
   r,
+  mark = null,
+  movedTo = null,
+  edit,
   on,
   sending,
   menuOpen,
@@ -394,6 +464,10 @@ function SheetLine({
   onMenu,
 }: {
   r: SheetRow;
+  /** In Edit mode: what a staged change does to it, where a moved wire goes, and its edits in place of its actions. */
+  mark?: "changed" | "removed" | "moved" | null;
+  movedTo?: string | null;
+  edit?: ReactNode;
   on: boolean;
   sending: boolean;
   menuOpen: boolean;
@@ -404,14 +478,17 @@ function SheetLine({
 }) {
   if (r.kind === "step")
     return (
-      <div className={`pv-step ${on ? "on" : ""}`} role="listitem" data-step={r.id} data-tone={r.tone} onClick={onPick}>
+      <div className={`pv-step ${on ? "on" : ""} ${mark ? `pe-${mark}` : ""}`} role="listitem" data-step={r.id} data-tone={r.tone} data-mark={mark ?? undefined} onClick={onPick}>
         <span className="pv-sdot" style={{ background: DOT_COLOUR[r.tone].fill, boxShadow: `inset 0 0 0 1.5px ${DOT_COLOUR[r.tone].ring}` }} />
         <span className="pv-st">{r.title}</span>
         {r.ticket && <span className="pv-tk">#{r.ticket}</span>}
         <span className="pv-ag">{r.model ? `${r.agent} · ${r.model}` : r.agent}</span>
         <span className="pv-state" style={{ color: TONE_COLOUR[r.tone] }}>
+          {mark === "changed" && <span className="pe-tag">edited · </span>}
           {r.state}
         </span>
+        {edit ?? (
+          <>
         <button
           type="button"
           className="pv-open"
@@ -437,10 +514,12 @@ function SheetLine({
         >
           ⋯
         </button>
+          </>
+        )}
       </div>
     );
   return (
-    <div className={`pv-wire ${r.tone === "you" ? "you" : ""} ${on ? "on" : ""}`} role="listitem" data-wire={r.key} data-tone={r.tone} onClick={onPick}>
+    <div className={`pv-wire ${r.tone === "you" ? "you" : ""} ${on ? "on" : ""} ${mark ? `pe-${mark}` : ""}`} role="listitem" data-wire={r.key} data-tone={r.tone} data-mark={mark ?? undefined} onClick={onPick}>
       <span className="pv-glyph" aria-hidden="true">
         {r.glyph}
       </span>
@@ -448,9 +527,11 @@ function SheetLine({
       <span className="pv-wk">{r.label}</span>
       <span className="pv-gap" />
       <span className="pv-state" style={{ color: TONE_COLOUR[r.tone], fontWeight: r.tone === "you" ? 600 : 400 }}>
+        {mark === "removed" ? <span className="pe-tag">removed · </span> : mark === "moved" ? <span className="pe-tag">moved {movedTo} · </span> : null}
         {r.state}
       </span>
-      {r.send && (
+      {edit}
+      {!edit && r.send && (
         <>
           <button
             type="button"

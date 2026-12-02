@@ -1,20 +1,15 @@
 /**
- * A pipeline's editing (its view's Edit, the old Pipeline window's), Save as template from it, moving a wire's end by dragging it, and not-started steps selected, in
- * the UI preview (PipelinePanel.tsx, Landscape.tsx). `?landscapePanelAudit=<part>` (with
+ * A pipeline's view opened from the canvas, Save as template from its ⋯, moving a wire's end by dragging it, and
+ * not-started steps selected, in the UI preview (PipelineView.tsx, Landscape.tsx). `?landscapePanelAudit=<part>` (with
  * `?lsWires&lsPlan=pipeline&lsLaid&lsModels`, laidPipeline's Orchestrator and its four not-started steps; the parts that
- * work in it add `focusTool=pipeline`, which opens the view on it from its frame and presses Edit) works it with the page's own events and reports into
- * <script id="mb-landscape-panel-audit"> for test/uiPipelinePanel.test.ts:
- * - =open: Pipeline… in the area's ⋯ opens it; its stages and rows; ↑ ↓ and Enter along the rows; Open pipeline in a card's menu;
- * - =model: a row's model chip picks a not-started step's model at once;
- * - =repoint: a row's Hands off to picker moves its wire, with Undo, and + hand off to… adds one;
- * - =prompt: a not-started step's prompt edited and saved in its row; a running one's isn't kept;
- * - =remove: Remove step forgets it, its handoffs bridged, and Undo brings it back;
- * - =add: + Add step after the last step (and after another), through the Edit dialog;
+ * work in the view add `focusTool=pipeline`, which opens it from its frame) works it with the page's own events and
+ * reports into <script id="mb-landscape-panel-audit"> for test/uiPipelinePanel.test.ts:
+ * - =open: Pipeline… in the area's ⋯ opens its view, whose Edit turns on Edit mode; Open pipeline in a card's menu keeps it;
  * - =template: Save as template, what's simplified said, saved, then saved again under its name with Replace;
  * - =templaterows (with `lsLaid=uneven`): its tickets' rows differ: another row kept, a Once per ticket box unticked and ticked, saved;
  * - =drag: a wire's arrowhead dragged onto another step moves it; Esc, and a drop on nothing, leave it;
  * - =select: a not-started step clicked is selected with its bar, ⇧-click adds another, a workspace clicked lets them go;
- * - =shot, =rowshot, =saveshot: the editing, a row open, Save as template's dialog, for --shot.
+ * - =shot, =saveshot: the view, Save as template's dialog, for --shot.
  */
 
 interface Env {
@@ -27,10 +22,8 @@ const menuRow = (label: string) => [...document.querySelectorAll<HTMLButtonEleme
 const menuLabels = () => [...document.querySelectorAll(".mb-ctx:not(.mb-ghost) button .mb-ctx-t")].map((t) => t.textContent);
 const ghost = (id: string) => document.querySelector<HTMLElement>(`.ls-ghost[data-front="${CSS.escape(id)}"]`);
 const node = (id: string) => document.querySelector<HTMLElement>(`.ls-node[data-ws="${CSS.escape(id)}"]`);
-/** The pipeline view's Edit (the old Pipeline window's editing, PipelinePanel.tsx). */
-const panel = () => document.querySelector<HTMLElement>(".pv .pv-edit");
-const row = (id: string) => panel()?.querySelector<HTMLElement>(`.pp-row[data-step="${CSS.escape(id)}"]`) ?? null;
-const rowButton = (id: string) => row(id)?.querySelector<HTMLButtonElement>(".pp-row-b") ?? null;
+/** The pipeline's view. */
+const panel = () => document.querySelector<HTMLElement>(".pv[data-pipe]");
 const noteNow = () => document.querySelector<HTMLElement>(".ls-note")?.firstChild?.textContent ?? null;
 const undoNote = () => [...document.querySelectorAll<HTMLButtonElement>(".ls-note-act")].find((b) => b.textContent === "Undo") ?? null;
 async function until<T>(read: () => T | null | undefined | false, what: string, tries = 40): Promise<T> {
@@ -69,12 +62,6 @@ async function relayout(): Promise<void> {
   await until(() => menuRow("Re-lay out pipeline"), "Re-lay out pipeline in the Orchestrator's menu").then((b) => b.click());
   await sleep(700);
 }
-async function openRow(id: string): Promise<HTMLElement> {
-  const b = await until(() => rowButton(id), `${id}'s row`);
-  if (b.getAttribute("aria-expanded") !== "true") b.click();
-  await until(() => row(id)?.querySelector(".pp-more"), `${id}'s row open`);
-  return row(id)!;
-}
 const point = (el: Element) => {
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -86,149 +73,39 @@ async function openAudit(_env: Env, out: Record<string, unknown>): Promise<void>
   await until(() => menuRow("Pipeline…"), "Pipeline… in #5115's ⋯").then((b) => b.click());
   const view = await until(() => document.querySelector<HTMLElement>(".pv[data-pipe]"), "the pipeline's view", 60);
   await sleep(500);
-  view.querySelector<HTMLElement>('[data-act="edit"]')!.click();
-  const win = await until(panel, "the view's editing", 60);
-  await sleep(300);
   out.head = [view.querySelector(".pv-name")?.textContent, view.querySelector('[data-act="edit"]')?.textContent];
-  out.relayoutInHead = !!win.querySelector('.pv-edit-bar [data-act="relayout"]');
-  out.stages = [...win.querySelectorAll(".pp-stage")].map((st) => ({ word: st.querySelector(".pp-stage-w")?.textContent, rows: [...st.querySelectorAll(".pp-title")].map((t) => t.textContent) }));
-  out.tags = [...win.querySelectorAll(".pp-row")].map((r) => r.querySelector(".pp-tag")?.textContent ?? null);
-  out.chips = [...win.querySelectorAll(".pp-row [data-model]")].map((c) => c.textContent);
-  // the keyboard: one row in the tab order, ↓ to the next, Enter opens it
-  const first = rowButton("pp-orch")!;
-  out.tabStops = [...win.querySelectorAll(".pp-row-b")].filter((b) => (b as HTMLElement).tabIndex === 0).length;
-  first.focus();
-  key(first, "ArrowDown");
-  out.afterDown = (document.activeElement as HTMLElement)?.dataset.row ?? null;
-  key(document.activeElement!, "End");
-  out.afterEnd = (document.activeElement as HTMLElement)?.dataset.row ?? null;
-  key(document.activeElement!, "Enter");
-  await sleep(300);
-  out.enterOpened = row("pp-v2")?.querySelector(".pp-row-b")?.getAttribute("aria-expanded") ?? null;
-  out.stepSelected = ghost("pp-v2")?.classList.contains("selected") ?? null;
-  // a card's own menu opens it too
+  // its ⋯: Re-lay out on the canvas and Save as template
+  view.querySelector<HTMLElement>('[data-act="view-more"]')!.click();
+  await until(() => document.querySelector(".pv-menu [data-item]"), "the view's ⋯");
+  out.more = [...document.querySelectorAll(".pv-menu [data-item]")].map((i) => (i as HTMLElement).dataset.item);
+  key(document.querySelector(".pv-menu")!, "Escape");
+  await sleep(200);
+  view.querySelector<HTMLElement>('[data-act="edit"]')!.click();
+  await until(() => view.querySelector(".pe-bar"), "Edit mode's toolbar", 60);
+  out.toolbar = [...view.querySelectorAll(".pe-bar button")].map((b) => (b as HTMLElement).dataset.act);
+  out.runControls = !!view.querySelector('[data-slot="run-controls"]');
+  out.rows = [...view.querySelectorAll(".pv-step .pv-st")].map((t) => t.textContent);
+  // a card's own menu opens it too: the one view, on the same pipeline, still editing
   ghost("pp-c1")!.querySelector<HTMLElement>(".ls-more")!.click();
   await until(() => menuRow("Edit…"), "Coder 5115's menu");
   out.cardMenu = menuLabels();
   menuRow("Open pipeline")?.click();
   await sleep(400);
-  // the one view, on the same pipeline, still editing; no Pipeline window on the canvas
   out.windows = document.querySelectorAll(".pv").length;
-  out.stillEditing = !!panel();
+  out.stillEditing = !!document.querySelector(".pv .pe-bar");
   out.oldWindows = document.querySelectorAll('.ls-window[data-tool="pipeline"]').length;
 }
 
-async function modelAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const r = await until(() => row("pp-c2"), "Coder 5110's row");
-  const chip = r.querySelector<HTMLElement>("[data-model]")!;
-  out.chip = chip.textContent;
-  chip.click();
-  const pop = await until(() => document.querySelector<HTMLElement>(".mp-pop"), "the model popover");
-  out.restart = !!pop.querySelector('[data-act="restart"]');
-  const mark = env.calls.length;
-  pop.querySelector<HTMLElement>('[data-pick="gpt-5.1-codex-mini"]')!.click();
-  await sleep(600);
-  out.calls = since(env, mark, "setModel");
-  out.chipAfter = row("pp-c2")?.querySelector("[data-model]")?.textContent ?? null;
-  // a running one asks first, as its card's chip does
-  row("pp-orch")!.querySelector<HTMLElement>("[data-model]")!.click();
-  const run = await until(() => document.querySelector<HTMLElement>(".mp-pop"), "the Orchestrator's model popover");
-  out.runNote = run.querySelector(".mp-note")?.textContent ?? null;
-  out.runRestart = !!run.querySelector('[data-act="restart"]');
-}
-
-async function repointAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const r = await openRow("pp-orch");
-  out.selected = node("pp-orch")?.classList.contains("selected") ?? null;
-  out.ends = [...r.querySelectorAll(".pp-out .mb-select-val")].map((v) => v.textContent);
-  const id = (await wireId("pp-orch", "pp-c1"))!;
-  await sleep(200);
-  const mark = env.calls.length;
-  out.options = await pickIn(r.querySelector<HTMLElement>(`.pp-out[data-wire="${CSS.escape(id)}"] .mb-select`)!, "Verifier 5115");
-  out.calls = since(env, mark, "wiresRepoint");
-  out.after = (await links())[id];
-  out.note = noteNow();
-  out.endsAfter = [...(row("pp-orch")?.querySelectorAll(".pp-out .mb-select-val") ?? [])].map((v) => v.textContent);
-  undoNote()?.click();
-  await sleep(500);
-  out.undone = (await links())[id];
-  out.undoCalls = since(env, mark, "wiresUnrepoint").length;
-  // a new handoff from a step
-  const v1 = await openRow("pp-v1");
-  const mark2 = env.calls.length;
-  await pickIn(v1.querySelector<HTMLElement>(".pp-add")!, "Verifier 5110");
-  out.addCalls = since(env, mark2, "wiresAdd");
-  out.addNote = noteNow();
-  out.v1Ends = [...(row("pp-v1")?.querySelectorAll(".pp-out .mb-select-val") ?? [])].map((v) => v.textContent);
-}
-
-async function promptAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const r = await openRow("pp-v1");
-  const text = r.querySelector<HTMLTextAreaElement>('textarea[aria-label="Its prompt"]')!;
-  out.was = text.value;
-  out.saveBefore = !!r.querySelector('[data-act="save-prompt"]');
-  typeIn(text, "Check the keys against staging, then call finish_step.");
-  await sleep(100);
-  const mark = env.calls.length;
-  r.querySelector<HTMLElement>('[data-act="save-prompt"]')!.click();
-  await sleep(600);
-  out.calls = since(env, mark, "editStep");
-  out.saveAfter = !!row("pp-v1")?.querySelector('[data-act="save-prompt"]');
-  out.note = noteNow();
-  // a running step's prompt isn't kept: its row says so, folded
-  const o = await openRow("pp-orch");
-  const told = o.querySelector<HTMLDetailsElement>(".pp-told");
-  out.told = told ? { open: told.open, summary: told.querySelector("summary")?.textContent, says: told.querySelector(".pp-dim")?.textContent } : null;
-  out.orchEditable = !!o.querySelector("textarea");
-  out.orchStart = !!o.querySelector('[data-act="start"]');
-}
-
-async function removeAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const r = await openRow("pp-c2");
-  const mark = env.calls.length;
-  r.querySelector<HTMLElement>('[data-act="remove"]')!.click();
-  await sleep(900);
-  out.calls = since(env, mark, "forgetSession");
-  out.ghost = !!ghost("pp-c2");
-  out.row = !!row("pp-c2");
-  out.note = noteNow();
-  out.bridged = Object.values(await links()).some((w) => w.from === "pp-orch" && w.to === "pp-v2" && w.type === "handoff");
-  undoNote()?.click();
-  await sleep(900);
-  out.undoCalls = since(env, mark, "unforgetSession").length;
-  out.ghostBack = !!ghost("pp-c2");
-  out.rowBack = !!row("pp-c2");
-  out.undoneNote = noteNow();
-}
-
-async function addAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const win = await until(panel, "the view's editing");
-  win.querySelector<HTMLElement>('[data-act="add"]')!.click();
-  const after = await until(() => win.querySelector<HTMLElement>(".pp-after"), "the After picker");
-  out.afterDefault = after.querySelector(".mb-select-val")?.textContent ?? null;
-  win.querySelector<HTMLElement>('[data-act="add-next"]')!.click();
-  const dlg = await until(() => document.querySelector<HTMLElement>(".se-dlg"), "the insert dialog");
-  out.heading = dlg.querySelector("h3")?.textContent ?? null;
-  out.prefill = [...dlg.querySelectorAll(".se-runs .mb-select-val")].map((v) => v.textContent);
-  typeIn(dlg.querySelector<HTMLInputElement>('input[aria-label="Its name"]')!, "Docs 5110");
-  await sleep(100);
-  const mark = env.calls.length;
-  dlg.querySelector<HTMLElement>('[data-act="save"]')!.click();
-  await sleep(1500);
-  out.calls = since(env, mark, "insertStep");
-  out.rows = [...win.querySelectorAll(".pp-title")].map((t) => t.textContent);
-  // after another step: the dialog says between it and what it hands off to
-  win.querySelector<HTMLElement>('[data-act="add"]')!.click();
-  const after2 = await until(() => win.querySelector<HTMLElement>(".pp-after"), "the After picker again");
-  await pickIn(after2, "Coder 5115 – CRM keys");
-  win.querySelector<HTMLElement>('[data-act="add-next"]')!.click();
-  out.heading2 = (await until(() => document.querySelector<HTMLElement>(".se-dlg h3"), "the second insert dialog")).textContent;
+/** Save as template… in the view's ⋯. */
+async function saveFromView(): Promise<void> {
+  const view = await until(panel, "the pipeline's view", 60);
+  view.querySelector<HTMLElement>('[data-act="view-more"]')!.click();
+  (await until(() => document.querySelector<HTMLElement>('.pv-menu [data-item="save-template"]'), "Save as template… in the view's ⋯")).click();
 }
 
 async function templateAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const win = await until(panel, "the view's editing");
   const mark = env.calls.length;
-  win.querySelector<HTMLElement>('[data-act="save-template"]')!.click();
+  await saveFromView();
   const dlg = await until(() => document.querySelector<HTMLElement>(".tp-save"), "Save as template");
   out.drafted = since(env, mark, "templatesDraft");
   out.notes = [...dlg.querySelectorAll("[data-note]")].map((n) => n.textContent);
@@ -249,7 +126,7 @@ async function templateAudit(env: Env, out: Record<string, unknown>): Promise<vo
   out.closed = !document.querySelector(".tp-save");
   out.note = noteNow();
   // again, under the same name: Replace writes over it
-  win.querySelector<HTMLElement>('[data-act="save-template"]')!.click();
+  await saveFromView();
   const again = await until(() => document.querySelector<HTMLElement>(".tp-save"), "Save as template again");
   typeIn(again.querySelector<HTMLInputElement>(".tp-name-in")!, "orchestrated pair");
   await until(() => again.querySelector('[data-act="replace"]'), "Replace in Save's place", 30);
@@ -271,9 +148,8 @@ async function templateAudit(env: Env, out: Record<string, unknown>): Promise<vo
  * chosen (drafted again), a step's Once per ticket box unticked (refused, Save off) and ticked again, then saved.
  */
 async function templateRowsAudit(env: Env, out: Record<string, unknown>): Promise<void> {
-  const win = await until(panel, "the view's editing");
   const mark = env.calls.length;
-  win.querySelector<HTMLElement>('[data-act="save-template"]')!.click();
+  await saveFromView();
   const dlg = await until(() => document.querySelector<HTMLElement>(".tp-save"), "Save as template");
   const boxes = () => [...dlg.querySelectorAll<HTMLElement>(".tp-step")].map((s) => [s.querySelector<HTMLInputElement>(".tp-name-edit")?.value ?? null, ((b) => (b ? b.checked : null))(s.querySelector<HTMLInputElement>(".tp-per input"))]);
   const keep = () => dlg.querySelector<HTMLElement>("[data-rows] .tp-row");
@@ -410,17 +286,11 @@ export function runPanelAudit(env: Env, part: string): void {
     try {
       await sleep(1200);
       if (part === "open") await openAudit(env, out);
-      else if (part === "model") await modelAudit(env, out);
-      else if (part === "repoint") await repointAudit(env, out);
-      else if (part === "prompt") await promptAudit(env, out);
-      else if (part === "remove") await removeAudit(env, out);
-      else if (part === "add") await addAudit(env, out);
       else if (part === "template") await templateAudit(env, out);
       else if (part === "templaterows") await templateRowsAudit(env, out);
       else if (part === "drag") await dragAudit(env, out);
       else if (part === "select") await selectAudit(env, out);
-      else if (part === "rowshot") await openRow("pp-v1");
-      else if (part === "saveshot") (await until(panel, "the view's editing")).querySelector<HTMLElement>('[data-act="save-template"]')!.click();
+      else if (part === "saveshot") await saveFromView();
       else if (part !== "shot") throw new Error(`there's no part ${part}`);
     } catch (err) {
       out.error = err instanceof Error ? err.message : String(err);

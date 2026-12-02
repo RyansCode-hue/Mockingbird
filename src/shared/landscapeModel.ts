@@ -2619,9 +2619,8 @@ export function pipelineStages(layout: Pick<ResolvedLayout, "tiles" | "ghosts">,
 }
 
 /**
- * What a Pipeline window on area `area` shows: of its pipelines (`all`, for the window's switcher), the one holding the
- * first of `prefer` any holds (the window's member, then the selected card), else the first; as stages. Null `shown`
- * while no wires join its workspaces into one.
+ * Of area `area`'s pipelines (`all`), the one holding the first of `prefer` any holds, else the first, as stages: what
+ * the pipeline view's Save as template takes. Null `shown` while no wires join its workspaces into one.
  */
 export function shownPipeline(layout: Pick<ResolvedLayout, "tiles" | "ghosts">, area: string, wires: readonly TidyWire[], prefer: readonly (string | null | undefined)[]): { all: Pipeline[]; shown: ReturnType<typeof pipelineStages> } {
   const all = pipelinesIn(layout, area, wires);

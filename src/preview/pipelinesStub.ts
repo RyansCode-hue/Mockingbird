@@ -10,6 +10,8 @@
  * - ?pipeRun=running|stalled|paused: the first one runs unattended (6 of 20 sends), stopped for you at a failed step,
  *   or paused. Send all ready, the run's controls, the recoveries and an edit draft's Apply and History answer as main's
  *   would, changing the fixtures in memory.
+ * - ?pipeEdit=draft|conflict|failed|history|canvas|blocking|stale (with ?lsWires&lsPlan=lanes&lsLaid): Edit mode's draft staged and checked
+ *   over the preview's own world (draftEditApi, stageEditFixture).
  */
 import {
   PIPELINE_NAME_MAX,
@@ -35,6 +37,8 @@ import {
   type WireView,
 } from "../shared/pipelineApi";
 import { RUN_BUDGET_MAX, STOP_RULES, type Activity, type Handoff, type PipelineOrigin, type PipelineRun } from "../shared/pipelineRuns";
+import { checkDraft, readDraft, type DraftWorld } from "../shared/pipelineDraft";
+import { DRAFTS_PREF } from "../renderer/pipelineEditModel";
 import type { AgentKind } from "../shared/types";
 import type { Gate, WireType, WireWhen } from "../shared/wires";
 
@@ -368,5 +372,118 @@ export function pipelinesApi(emit: Emit, params: URLSearchParams): Record<string
       emit("onPipelinesChanged");
       return { summary: clone(v.summary), unsaved: null } satisfies PipelineRenamed;
     },
+  };
+}
+
+// ---- Edit mode over the preview's own world (PipelineEditMode.tsx) ----------------------------------------------
+
+/** The laid-out lanes' pipeline (?lsWires&lsPlan=lanes&lsLaid, livePipelines.ts), which Edit mode's fixtures edit. */
+export const LANES_PIPE = "pipe-ln-orch";
+
+/**
+ * The mock's draft on the laid-out lanes (PipeEdit.dc.html): "Security review" put between Production host and Data
+ * move with no repo of its own (its health asks for one: Use backoffice), and CST on VMs moved to Claude on Opus.
+ */
+export const MOCK_DRAFT: DraftOp[] = [
+  { kind: "insertStep", key: "new:step1", after: "ln-prod", before: "ln-data", title: "Security review", repoPath: null },
+  { kind: "editStep", step: "ln-cst", edit: { agent: "claude", model: "opus", effort: null } },
+];
+
+/**
+ * ?pipeEdit=draft|conflict|failed|history|canvas|blocking|stale: the mock's draft staged in the window's prefs (DRAFTS_PREF) before the window
+ * reads them. Called once the preview's localStorage is set up (a first visit clears it).
+ */
+export function stageEditFixture(params: URLSearchParams, set: (key: string, value: unknown) => void): void {
+  const mode = params.get("pipeEdit");
+  if (mode === "draft" || mode === "conflict" || mode === "failed" || mode === "history" || mode === "canvas") set(DRAFTS_PREF, { [LANES_PIPE]: MOCK_DRAFT });
+  // =blocking: and Pathlight socket → CST on VMs taken away, losing the message waiting on it, which blocks Apply
+  if (mode === "blocking") set(DRAFTS_PREF, { [LANES_PIPE]: [...MOCK_DRAFT, { kind: "removeWire", wire: "lw3" }] });
+  // =stale: and a change to a step that isn't in the pipeline, which Edit mode drops and says so
+  if (mode === "stale") set(DRAFTS_PREF, { [LANES_PIPE]: [...MOCK_DRAFT, { kind: "editStep", step: "ln-gone", edit: { prompt: "Check the old hosts." } }] });
+}
+
+const sentenceOf = (s: string) => (/[.!?:]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+/**
+ * Edit mode's calls answered over `world` (the preview's landscape, sessions and wires, as main's PipelineEdits reads
+ * them): pipelines:check by the shared checks main makes (checkDraft), Apply refused as main refuses it (a changed
+ * fingerprint, a blocking problem) and otherwise kept in History, Undo and History as main answers them. An Apply here
+ * changes nothing in the world. ?pipeEdit picks what happens:
+ * - =conflict: the first Apply finds the pipeline changed underneath (its fingerprint moves on, so it's checked again);
+ * - =failed: the Apply fails at its last change, those before it taken back;
+ * - =history: History holds two earlier Applies, the newest undoable, the older not ("“Security review” has started").
+ */
+export function draftEditApi(emit: Emit, params: URLSearchParams, world: () => DraftWorld): Record<string, (...a: any[]) => any> {
+  const mode = params.get("pipeEdit");
+  let rev = 0;
+  let conflicted = false;
+  let n = 0;
+  const now = Date.now();
+  const seeded: AppliedSummary[] = [
+    { token: "applied-h2", at: now - 12 * min, lines: [{ sign: "~", text: "“UAT host” starts in Accept edits instead of Ask as usual" }], undoRefused: null },
+    {
+      token: "applied-h1",
+      at: now - 50 * min,
+      lines: [
+        { sign: "+", text: "Added “Security review” after Production host" },
+        { sign: "+", text: "Handoff Production host → Security review" },
+      ],
+      undoRefused: "“Security review” has started or gone since",
+    },
+  ];
+  const history = new Map<string, AppliedSummary[]>(mode === "history" ? [[LANES_PIPE, seeded]] : []);
+  const check = (ops: DraftOp[]): DraftCheck => {
+    const c = checkDraft(readDraft(ops ?? []), world());
+    return { ...c, seen: `${c.seen}-r${rev}` };
+  };
+  const fails = (e: unknown) => err(e instanceof Error ? e.message : String(e));
+  return {
+    pipelinesCheck: async (ops: DraftOp[]): Promise<DraftCheck | { error: string }> => {
+      try {
+        return check(ops);
+      } catch (e) {
+        return fails(e);
+      }
+    },
+    pipelinesApply: async (id: string, ops: DraftOp[], seen: string): Promise<DraftApplyReply | { error: string }> => {
+      let c: DraftCheck;
+      try {
+        c = check(ops);
+      } catch (e) {
+        return fails(e);
+      }
+      if (mode === "conflict" && !conflicted) {
+        conflicted = true;
+        rev++;
+        return { refused: "The pipeline changed since you started editing: review again.", changed: true };
+      }
+      if (c.seen !== seen) return { refused: "The pipeline changed since you started editing: review again.", changed: true };
+      const blocking = c.health.problems.filter((p) => p.blocks);
+      if (blocking.length) return { refused: `${blocking.length === 1 ? "One thing" : `${blocking.length} things`} to fix before Apply: ${blocking[0].text}`, health: c.health };
+      if (mode === "failed") {
+        const i = ops.length - 1;
+        const why = "Claude on this Mac doesn't offer “opus”: pick one it lists, or leave the model out for its default";
+        const line = c.diff.find((l) => l.op === i)?.text;
+        const after = i > 0 ? " The changes before it were taken back, so nothing was applied." : " Nothing was applied.";
+        return { refused: `Change ${i + 1} of ${ops.length}${line ? ` (${line})` : ""} couldn't be made: ${sentenceOf(why)}${after}`, failed: { op: i, why } };
+      }
+      const applied: AppliedSummary = { token: `applied-${++n}`, at: Date.now(), lines: c.diff.map(({ sign, text }) => ({ sign, text })), undoRefused: null };
+      history.set(id, [applied, ...(history.get(id) ?? [])]);
+      emit("onPipelinesChanged");
+      return { applied, note: null };
+    },
+    pipelinesUndoApply: async (id: string, token: string): Promise<UndoApplyReply> => {
+      const list = history.get(id) ?? [];
+      const e = list.find((x) => x.token === token);
+      if (!e) return { refused: "That Apply can't be undone any more." };
+      if (e.undoRefused) return { refused: `It can't be undone: ${sentenceOf(e.undoRefused)}` };
+      history.set(
+        id,
+        list.filter((x) => x.token !== token)
+      );
+      emit("onPipelinesChanged");
+      return { undone: token, left: [] };
+    },
+    pipelinesHistory: async (id: string) => clone(history.get(id) ?? []),
   };
 }

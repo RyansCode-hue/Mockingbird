@@ -3,9 +3,9 @@ import * as path from "path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./helpers";
 
-// A pipeline's editing (its view's Edit, which the old Pipeline window held), Save as template from it, a wire's end
-// dragged to another step, and not-started steps selected, in the UI preview in real headless Chrome: local only (CI
-// runners have no desktop); the script passes a mock keychain.
+// A pipeline's view opened from the canvas, Save as template from its ⋯, a wire's end dragged to another step, and
+// not-started steps selected, in the UI preview in real headless Chrome: local only (CI runners have no desktop); the
+// script passes a mock keychain. Edit mode itself is uiPipelineEditMode.test.ts's.
 // ?landscapePanelAudit (src/preview/panelAudit.ts) works laidPipeline's Orchestrator and its four not-started steps
 // with the page's own events and reports what it saw and what main was asked.
 const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -27,90 +27,20 @@ async function audit(part: string, window = true, laid = ""): Promise<Record<str
   return out;
 }
 
-describe.skipIf(!local)("a pipeline's editing", () => {
-  it("opens from its area's ⋯ on its stages, in Tidy's order and words, and walks its rows with ↑ ↓ and Enter; a card's menu opens it too", async () => {
+describe.skipIf(!local)("a pipeline's view from the canvas", () => {
+  it("opens from its area's ⋯, its ⋯ holding Re-lay out and Save as template, its Edit turning on Edit mode; a card's menu keeps it", async () => {
     const o = await audit("open", false);
-    // it opens the pipeline's view, whose Edit is this editing, Re-lay out at its head
-    expect(o.head).toEqual(["Orchestrator", "Done editing"]);
-    expect(o.relayoutInHead).toBe(true);
-    expect(o.stages).toEqual([
-      { word: "Orchestrator", rows: ["Orchestrator"] },
-      { word: "Coder", rows: ["Coder 5115 – CRM keys", "Coder 5110 – CSV export"] },
-      { word: "Verifier", rows: ["Verifier 5115", "Verifier 5110"] },
-    ]);
-    expect(o.tags).toEqual([null, "not started", "not started", "not started", "not started"]);
-    expect(o.chips).toEqual(["Default ▾", "gpt-5.1-codex ▾", "gpt-5.1-codex ▾", "Sonnet ▾", "Sonnet ▾"]);
-    expect(o.tabStops).toBe(1);
-    expect(o.afterDown).toBe("pp-c1");
-    expect(o.afterEnd).toBe("pp-v2");
-    expect(o.enterOpened).toBe("true");
-    expect(o.stepSelected).toBe(true);
+    expect(o.head).toEqual(["Orchestrator", "Edit"]);
+    expect(o.more).toEqual(["relayout", "save-template"]);
+    // Edit mode's toolbar in place of the run controls
+    expect(o.toolbar).toEqual(expect.arrayContaining(["history", "canvas", "done-editing", "apply"]));
+    expect(o.runControls).toBe(false);
+    expect(o.rows).toEqual(["Orchestrator", "Coder 5115 – CRM keys", "Coder 5110 – CSV export", "Verifier 5115", "Verifier 5110"]);
     expect(o.cardMenu).toContain("Open pipeline");
     // the card's Open pipeline keeps the one view, still editing; no Pipeline window is placed on the canvas
     expect(o.windows).toBe(1);
     expect(o.stillEditing).toBe(true);
     expect(o.oldWindows).toBe(0);
-  }, 120_000);
-
-  it("changes a not-started step's model from its row's chip at once, and asks before restarting a running one", async () => {
-    const o = await audit("model");
-    expect(o.chip).toBe("gpt-5.1-codex ▾");
-    expect(o.restart).toBe(false);
-    expect(o.calls).toEqual([["pp-c2", { model: "gpt-5.1-codex-mini" }]]);
-    expect(o.chipAfter).toBe("gpt-5.1-codex-mini ▾");
-    expect(o.runNote).toBe("Restarts in place, keeps its wires");
-    expect(o.runRestart).toBe(true);
-  }, 120_000);
-
-  it("moves a handoff from its row's picker, choices the rules refuse off, with Undo; + hand off to… adds one", async () => {
-    const o = await audit("repoint");
-    expect(o.selected).toBe(true);
-    expect(o.ends).toEqual(["Coder 5115 – CRM keys", "Coder 5110 – CSV export"]);
-    expect(o.options).toEqual(expect.arrayContaining([{ label: "Coder 5110 – CSV export", off: true }, { label: "Verifier 5115", off: false }]));
-    expect(o.calls).toEqual([["pw0", { to: "pp-v1" }]]);
-    expect(o.after).toMatchObject({ from: "pp-orch", to: "pp-v1", type: "handoff" });
-    expect(o.note).toBe("Moved the wire: Orchestrator → Verifier 5115");
-    expect(o.endsAfter).toEqual(["Verifier 5115", "Coder 5110 – CSV export"]);
-    expect(o.undoCalls).toBe(1);
-    expect(o.undone).toMatchObject({ from: "pp-orch", to: "pp-c1" });
-    expect(o.addCalls).toEqual([["pp-v1", "pp-v2", "handoff"]]);
-    expect(o.addNote).toBe("Verifier 5115 hands off to Verifier 5110 now");
-    expect(o.v1Ends).toEqual(["Coder 5115 – CRM keys", "Verifier 5110"]);
-  }, 120_000);
-
-  it("edits a not-started step's prompt in its row; a running one's isn't kept, and says so folded", async () => {
-    const o = await audit("prompt");
-    expect(o.was).toMatch(/^Check the Coder's work against \{ticket\}/);
-    expect(o.saveBefore).toBe(false);
-    expect(o.calls).toEqual([["pp-v1", { prompt: "Check the keys against staging, then call finish_step." }]]);
-    expect(o.saveAfter).toBe(false);
-    expect(o.note).toBe("Saved Verifier 5115's prompt");
-    expect(o.told).toEqual({ open: false, summary: "What it was started with", says: "Not kept once a step starts." });
-    expect(o.orchEditable).toBe(false);
-    expect(o.orchStart).toBe(false);
-  }, 120_000);
-
-  it("removes a step, its handoffs bridged, and Undo brings it back with its wires", async () => {
-    const o = await audit("remove");
-    expect(o.calls).toEqual([["pp-c2"]]);
-    expect(o.ghost).toBe(false);
-    expect(o.row).toBe(false);
-    expect(o.note).toBe("Forgot Coder 5110 – CSV export. Orchestrator → Verifier 5110 hands off now.");
-    expect(o.bridged).toBe(true);
-    expect(o.undoCalls).toBe(1);
-    expect(o.ghostBack).toBe(true);
-    expect(o.rowBack).toBe(true);
-    expect(o.undoneNote).toBe("Put it back, with its wires");
-  }, 120_000);
-
-  it("adds a step after the last one through the Edit dialog, prefilled from it, or after another between it and its handoff", async () => {
-    const o = await audit("add");
-    expect(o.afterDefault).toBe("Verifier 5110");
-    expect(o.heading).toBe("A step after Verifier 5110");
-    expect(o.prefill).toEqual(["Claude", "Sonnet (latest)", "Default effort"]);
-    expect(o.calls).toEqual([[{ after: "pp-v2", before: null, title: "Docs 5110", agent: "claude", model: "sonnet", effort: null, prompt: "" }]]);
-    expect(o.rows.at(-1)).toBe("Docs 5110");
-    expect(o.heading2).toBe("A step between Coder 5115 – CRM keys and Verifier 5115");
   }, 120_000);
 
   it("saves the pipeline as a template, its stages that run once per ticket kept as steps that do, and saved again under its name offers Replace", async () => {

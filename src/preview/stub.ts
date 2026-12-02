@@ -49,7 +49,8 @@ import { runFirstRunAudit } from "./firstRunAudit";
 import { armFocus } from "../renderer/keyArm";
 import { runSwitchAudit } from "./switchAudit";
 import { assistantApi, openAssistantTab } from "./assistantStub";
-import { pipelinesApi } from "./pipelinesStub";
+import { draftEditApi, pipelinesApi, stageEditFixture } from "./pipelinesStub";
+import { runPipeEditAudit } from "./pipeEditAudit";
 import { lanesRecord, livePipelinesApi, type LiveWorld } from "./livePipelines";
 import { runPipelinesAudit } from "./pipelinesAudit";
 import { kickoffAsTicket, LAY_OUT_MAX, layOutPlan, parseTemplateBody, readTemplates, roomAsked, runsPerTicket, startsAtOrchestrator, ticketedLayOutPlan, ticketLine, ticketsLine, wireSettingsOf, withTicket, type DraftShape, type LayOutReply, type LayOutRequest, type TemplateBody, type TemplateDraft, type TemplateStep, type TemplateWire } from "../shared/pipelineTemplates";
@@ -3115,6 +3116,14 @@ const api: Record<string, (...a: any[]) => any> = {
   // pipelines as records (pipelinesStub.ts); with ?lsWires, worked out from what's drawn, as main does (livePipelines.ts)
   ...pipelinesApi(emit, new URLSearchParams(location.search)),
   ...((q) => (wireBoard && !q.has("pipes") ? livePipelinesApi(emit, () => livePipelineWorld(), pipeSendQ !== null || (q.get("lsPlan") === "lanes" && q.has("lsLaid")) ? lanesRecord(now) : {}) : {}))(new URLSearchParams(location.search)),
+  // Edit mode's check, Apply, Undo and History over what's drawn (pipelinesStub.ts's draftEditApi; ?pipeEdit=)
+  ...((q) =>
+    wireBoard && !q.has("pipes")
+      ? draftEditApi(emit, q, () => {
+          const w = livePipelineWorld();
+          return { book: w.book, sessions: w.known, end: (id: string) => w.context.end(id) };
+        })
+      : {})(new URLSearchParams(location.search)),
   // ?pipeRoom: its pipelines are in a team room's area, where main refuses Run unattended and Resume (PipelineRuns)
   ...(new URLSearchParams(location.search).has("pipeRoom")
     ? {
@@ -3183,6 +3192,8 @@ const motionQ = params.get("motion") ?? (params.has("shot") || params.has("measu
 if (motionQ === "off") (window as unknown as { __mbMotion?: string }).__mbMotion = "off";
 else if (motionQ === "reduce" || motionQ === "full" || motionQ === "os") set("mb.motion", motionQ);
 if (shown) set("mb.shown", shown.split(","));
+// ?pipeEdit=draft|conflict|failed|history: Edit mode's draft staged (pipelinesStub.ts)
+stageEditFixture(params, set);
 // ?lsBadPref=<key,…>: those of the grid's prefs aren't JSON; ?lsOddPref=<key,…>: they're JSON, not in the grid's shape
 for (const key of params.get("lsBadPref")?.split(",") ?? []) localStorage.setItem(key, "{not json");
 for (const key of params.get("lsOddPref")?.split(",") ?? []) localStorage.setItem(key, "5");
@@ -3490,7 +3501,7 @@ if (params.has("roomSandboxAsk")) waitFor('.team-room [aria-label^="Sandbox this
 }
 // ?view=pipelines: the Pipelines list in the side bar (pipelinesStub's four with ?pipes=list, none with =empty, why not
 // with =broken; with ?lsWires, what's drawn: livePipelines.ts). ?pipeView=<id|first>: that pipeline's view opened from
-// the list (`first`: its first row), and ?pipeEdit its Edit; ?pipeSel=<wire> picks that row in it. With ?pipeRun=
+// the list (`first`: its first row), and ?pipeEdit its Edit mode; ?pipeSel=<wire> picks that row in it. With ?pipeRun=
 // (pipelinesStub.ts) its unattended run; ?pipeRoom refuses running it, as in a team room's area
 // ?lsGoArea=<key>: that area's row in the area tree clicked, which flies there (its header drawn: Stages, its stage)
 if (params.get("lsGoArea")) waitFor(`.area-tree .lt-area[data-area="${CSS.escape(params.get("lsGoArea")!)}"] .lt-head`, (el) => setTimeout(() => el.click(), 600));
@@ -3504,7 +3515,17 @@ if (view === "pipelines" || params.has("pipeView") || params.has("pipeFrame"))
     if (!want) return;
     waitFor(want === "first" ? ".pipes-row[data-pipe]" : `.pipes-row[data-pipe="${CSS.escape(want)}"]`, (row) => {
       row.click();
-      if (params.has("pipeEdit")) waitFor('.pv [data-act="edit"]', (b) => b.click());
+      // ?pipeEdit: its Edit; =conflict and =failed press Apply once the draft is checked, =history opens History ▾,
+      // =canvas goes On the canvas (still editing)
+      const editQ = params.get("pipeEdit");
+      // (an audit works Edit mode itself)
+      if (editQ !== null && !params.has("pipeEditAudit"))
+        waitFor('.pv [data-act="edit"]', (b) => {
+          b.click();
+          if (editQ === "conflict" || editQ === "failed") waitFor('.pv [data-act="apply"]:not(:disabled)', (a) => setTimeout(() => a.click(), 300));
+          if (editQ === "history") waitFor('.pv [data-act="history"]', (h) => setTimeout(() => h.click(), 300));
+          if (editQ === "canvas") waitFor('.pv .pe-bar [data-act="canvas"]', (c) => setTimeout(() => c.click(), 300));
+        });
       const sel = params.get("pipeSel");
       if (sel) waitFor(`.pv-wire[data-wire="${CSS.escape(sel)}"], .pv-step[data-step="${CSS.escape(sel)}"]`, (r) => r.click());
       // ?pipeMenu=<step>: that step's ⋯ menu open, and ?pipeMenuForm=<item> that item picked (skip, replace, again:
@@ -3602,9 +3623,11 @@ if (params.has("assistantToolAudit")) runAssistantToolAudit({ emit, calls, waitF
 if (params.has("landscapePlanAudit")) runPlanAudit({ calls, waitFor }, params.get("landscapePlanAudit") || "plan");
 // ?landscapePipelineAudit=<part> (with ?lsWires&lsPlan=pipeline&lsLaid&lsModels) edits the laid-out pipeline on the canvas (pipelineAudit.ts) for test/uiPipelineEdit.test.ts
 if (params.has("landscapePipelineAudit")) runPipelineAudit({ calls, waitFor }, params.get("landscapePipelineAudit") || "chip");
-// ?landscapePanelAudit=<part> (with ?lsWires&lsPlan=pipeline&lsLaid&lsModels, and focusTool=pipeline for the window's own parts)
-// works the Pipeline window, Save as template from it, a wire's end dragged and steps selected (panelAudit.ts) for test/uiPipelinePanel.test.ts
+// ?landscapePanelAudit=<part> (with ?lsWires&lsPlan=pipeline&lsLaid&lsModels, and focusTool=pipeline for the view's own parts)
+// works the pipeline's view, Save as template from it, a wire's end dragged and steps selected (panelAudit.ts) for test/uiPipelinePanel.test.ts
 if (params.has("landscapePanelAudit")) runPanelAudit({ calls, waitFor }, params.get("landscapePanelAudit") || "open");
+// ?pipeEditAudit=<part> (with ?lsWires&lsPlan=lanes&lsLaid&pipeView=pipe-ln-orch) works a pipeline's Edit mode (pipeEditAudit.ts) for test/uiPipelineEditMode.test.ts
+if (params.has("pipeEditAudit")) runPipeEditAudit({ calls, waitFor }, params.get("pipeEditAudit") || "stage");
 // ?pipelinesAudit=<part> works the Pipelines list, a pipeline's view, its frames and Stages from them (pipelinesAudit.ts) for test/uiPipelines.test.ts
 if (params.has("pipelinesAudit")) runPipelinesAudit({ calls, waitFor }, params.get("pipelinesAudit") || "list");
 // S8: ?landscapeSwitchAudit=stack|locked|palette|notes|place works what the grid offered on the landscape (switchAudit.ts) for test/uiLandscapeSwitch.test.ts
@@ -3646,8 +3669,8 @@ if (lsFocus) {
   });
 }
 // ?focusTool=explorer|scm|run|assistant (with ?lsFocus): that rail icon pressed once focus is up, docking its tool (or
-// the Assistant's tab) beside the focused workspace; =pipeline (with ?lsPlan=pipeline&lsLaid): its Pipeline window,
-// placed beside the laid-out pipeline (laidPlan's fixture)
+// the Assistant's tab) beside the focused workspace; =pipeline (with ?lsPlan=pipeline&lsLaid): the laid-out pipeline's
+// view, opened from its frame (laidPlan's fixture)
 const focusTool = params.get("focusTool");
 if (focusTool && focusTool !== "pipeline") waitFor(".ls-focus", () => setTimeout(() => click(`.activitybar .ab-btn[data-view="${CSS.escape(focusTool)}"]`), 200));
 // ?lsHover=<id>: the pointer over that session's terminal, so a screenshot away from 100% shows the hint
@@ -10011,12 +10034,8 @@ if (laidPlan) {
   landscape.areas[planOrch!.orchestrator.taskGroup!] = area;
   landscape.workspaces[planOrch!.orchestrator.id] = cell(1, 1);
   laidPlan.steps.forEach((st, i) => (landscape.workspaces[st.id] = cell([0, 2, 2, 0, 2][i] ?? 0, [0, 0, 1, 1, 2][i] ?? 0)));
-  // ?focusTool=pipeline: its pipeline's view open on its editing (the old Pipeline window's), from its frame's Open
-  if (params.get("focusTool") === "pipeline")
-    waitFor(`.pf-frame[data-area="${CSS.escape(planOrch!.orchestrator.taskGroup!)}"] .pf-open`, (el) => {
-      el.click();
-      waitFor('.pv [data-act="edit"]', (b) => b.click());
-    });
+  // ?focusTool=pipeline: its pipeline's view open, from its frame's Open
+  if (params.get("focusTool") === "pipeline") waitFor(`.pf-frame[data-area="${CSS.escape(planOrch!.orchestrator.taskGroup!)}"] .pf-open`, (el) => el.click());
   // in view and big enough to read, cards with their headers (the read-only band)
   if (!lsCamera) set("mb.landscape.camera", { x: x - 60, y: y - 120, zoom: 0.38 });
 }
