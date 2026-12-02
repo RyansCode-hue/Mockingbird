@@ -8,7 +8,7 @@ import { WireService } from "../src/main/wires";
 import { WIRES_NOTICE, WireTools, type PendingsMade } from "../src/main/wireTools";
 import { WIRE_TOOL, WIRE_TOOL_SCHEMAS } from "../src/main/wireToolSchemas";
 import type { AgentMessage, SessionInfo } from "../src/shared/types";
-import { gateOf, ROOM_LINE, ROOMS_STARTING, verdictDue, verdictRefusal, type FinishOutcome, type Wire, type WireReply, type WireState } from "../src/shared/wires";
+import { gateOf, LAID_DELIVERY, ROOM_LINE, ROOMS_STARTING, verdictDue, verdictRefusal, type FinishOutcome, type Wire, type WireReply, type WireState } from "../src/shared/wires";
 import { askAs, startServer, testLaunch } from "./mcpClient";
 import { git, makeRepo, tempDir, write } from "./helpers";
 
@@ -406,17 +406,37 @@ describe("finish_step", () => {
     expect(book(t).notes.a).toMatchObject({ summary: { text: "fix the filter" }, verdict: "changes" });
   });
 
-  it("answers the agent in Mockingbird's words, what each wire did", async () => {
+  it("answers the agent in Mockingbird's words, what each wire did, naming where the user sends what waits", async () => {
     const t = setup();
     wire(t.service.add("a", "b", "handoff"));
     wire(t.service.add("a", "c", "handoff", { when: "manual" }));
     const r = (await t.tools.call(t.a, WIRE_TOOL.finishStep, { summary: "x" })) as { result: string };
     expect(r.result.split("\n")).toEqual([
       "Step finished: Mockingbird keeps your summary. Along this workspace's wires:",
-      '- the handoff wire to "Reviewer": readied. It waits at the wire\'s gate for the user to send.',
-      '- the handoff wire to "Deployer": it goes when the user sends it, with your summary.',
+      '- the handoff wire to "Reviewer": readied. It waits at the wire\'s gate for the user: the Send banner above your pane, or its line in Needs you, sends it.',
+      "- the handoff wire to \"Deployer\": it's set to go only when the user sends it by hand (When: manual), so nothing waits at its gate; your summary is kept. For finishing to ready it, the user sets its When to “when it's finished” in the wire's Settings.",
     ]);
     expect(((await t.tools.call(t.a, WIRE_TOOL.finishStep, {})) as { error: string }).error).toMatch(/summary is empty/);
+  });
+
+  it("says a handoff that went with the plan as a not-started step's prompt gets nothing new, and readies it once that step runs", async () => {
+    const t = setup();
+    const id = wire(t.service.add("a", "b", "handoff"));
+    t.store.editWires((bk) => ({ book: { ...bk, links: { ...bk.links, [id]: { ...bk.links[id], delivery: { id: `${LAID_DELIVERY}x`, state: "sent", at: 1, why: "Approved with the plan." } } } } }));
+    // Reviewer is a step that hasn't started
+    const reviewer = t.running.splice(t.running.findIndex((s) => s.id === "b"), 1)[0];
+    t.closed.push({ ...reviewer, planned: { worktree: false } });
+    const r = (await t.tools.call(t.a, WIRE_TOOL.finishStep, { summary: "x" })) as { result: string };
+    expect(r.result.split("\n")[1]).toBe(
+      '- the handoff wire to "Reviewer": nothing new was put on it: it went with the plan as “Reviewer”\'s prompt, and “Reviewer” hasn\'t started yet. Once it has started, finishing again sends a new handoff through its gate.'
+    );
+    expect(book(t).links[id].pending).toBeUndefined();
+    // started: a later finish is a new handoff through its gate
+    t.closed.pop();
+    t.running.push(reviewer);
+    const again = (await t.tools.call(t.a, WIRE_TOOL.finishStep, { summary: "y" })) as { result: string };
+    expect(again.result.split("\n")[1]).toMatch(/^- the handoff wire to "Reviewer": readied\. It waits at the wire's gate for the user/);
+    expect(book(t).links[id].pending).toMatchObject({ body: "y" });
   });
 });
 

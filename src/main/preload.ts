@@ -4,7 +4,23 @@ import type { DraftShape, LayOutReply, LayOutRequest, TemplateBody, TemplateDraf
 import type { Plan, PlanLaidOut, PlanShownAt, PlanView } from "../shared/plans";
 import type { FinishOutcome, LatestMessage, SendReply, WireChange, WireReply, WireSettings, WireState, WireType, WireVerdict } from "../shared/wires";
 import { ASSISTANT_IPC, type AssistantCard, type AssistantRule, type AssistantStep, type AssistantView, type AssistantWindowAction } from "../shared/assistant";
-import { PIPELINES_IPC, type PipelineList, type PipelineRenamed, type PipelineView } from "../shared/pipelineApi";
+import {
+  PIPELINES_IPC,
+  type AppliedSummary,
+  type DraftApplyReply,
+  type DraftCheck,
+  type DraftOp,
+  type PipelineList,
+  type PipelineRenamed,
+  type PipelineView,
+  type RunOptions,
+  type RunReply,
+  type SendReadyItem,
+  type SendReadyReply,
+  type StepRecovered,
+  type StepReplacement,
+  type UndoApplyReply,
+} from "../shared/pipelineApi";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 const api = {
@@ -501,6 +517,25 @@ const api = {
   pipelinesGet: (id: string): Promise<IpcResult<PipelineView>> => ipcRenderer.invoke(PIPELINES_IPC.get, id),
   /** Name pipeline `id`; "" puts back the name worked out from its steps. */
   pipelinesRename: (id: string, name: string): Promise<IpcResult<PipelineRenamed>> => ipcRenderer.invoke(PIPELINES_IPC.rename, id, name),
+  /** Send all ready: exactly the messages shown (each a wire and its pending), each answered on its own. */
+  pipelinesSendReady: (id: string, items: SendReadyItem[]): Promise<IpcResult<SendReadyReply>> => ipcRenderer.invoke(PIPELINES_IPC.sendReady, id, items),
+  /** Run unattended on, with its budget, whether it starts steps not started, and its stop rules. */
+  pipelinesRun: (id: string, opts: RunOptions): Promise<IpcResult<RunReply>> => ipcRenderer.invoke(PIPELINES_IPC.run, id, opts),
+  pipelinesPause: (id: string): Promise<IpcResult<RunReply>> => ipcRenderer.invoke(PIPELINES_IPC.pause, id),
+  pipelinesResume: (id: string): Promise<IpcResult<RunReply>> => ipcRenderer.invoke(PIPELINES_IPC.resume, id),
+  pipelinesStop: (id: string): Promise<IpcResult<RunReply>> => ipcRenderer.invoke(PIPELINES_IPC.stop, id),
+  /** Retry a step ("retry"), or Re-run from here ("rerun", which resumes the run too). */
+  pipelinesRetry: (id: string, step: string, mode: "retry" | "rerun"): Promise<IpcResult<StepRecovered>> => ipcRenderer.invoke(PIPELINES_IPC.retry, id, step, mode),
+  /** Skip and continue: the step finished with `summary`, its handoffs readied, the run going on. */
+  pipelinesSkip: (id: string, step: string, summary: string): Promise<IpcResult<FinishOutcome>> => ipcRenderer.invoke(PIPELINES_IPC.skip, id, step, summary),
+  pipelinesReplace: (id: string, step: string, change: StepReplacement): Promise<IpcResult<StepRecovered>> => ipcRenderer.invoke(PIPELINES_IPC.replace, id, step, change),
+  /** Run again on another ticket: laid out in that ticket's area. */
+  pipelinesRunAgain: (id: string, ticket: string | { id: string; title?: string; description?: string }): Promise<IpcResult<LayOutReply>> => ipcRenderer.invoke(PIPELINES_IPC.runAgain, id, ticket),
+  /** An edit draft's lines, health and fingerprint (Apply takes the fingerprint back). */
+  pipelinesCheck: (ops: DraftOp[]): Promise<IpcResult<DraftCheck>> => ipcRenderer.invoke(PIPELINES_IPC.check, ops),
+  pipelinesApply: (id: string, ops: DraftOp[], seen: string): Promise<IpcResult<DraftApplyReply>> => ipcRenderer.invoke(PIPELINES_IPC.apply, id, ops, seen),
+  pipelinesUndoApply: (id: string, token: string): Promise<IpcResult<UndoApplyReply>> => ipcRenderer.invoke(PIPELINES_IPC.undoApply, id, token),
+  pipelinesHistory: (id: string): Promise<IpcResult<AppliedSummary[]>> => ipcRenderer.invoke(PIPELINES_IPC.history, id),
   /** The pipelines may have changed (their wires, sessions or history): list and get say how now. */
   onPipelinesChanged: (cb: () => void) => {
     const h = () => cb();

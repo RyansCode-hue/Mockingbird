@@ -119,7 +119,7 @@ const FORMATS: Record<number, typeof PIPELINE_RUNS_FORMAT> = {
       required: ["anchor", "applied", "areas", "createdAt", "handoffs", "log", "members", "origin"],
     },
     run: { fields: ["budget", "stalled", "startNotStarted", "state", "stops", "used"], required: ["budget", "startNotStarted", "state", "stops", "used"] },
-    stalled: { fields: ["step", "why", "wire"], required: ["step", "why"] },
+    stalled: { fields: ["rule", "step", "why", "wire"], required: ["why"] },
     handoff: { fields: ["at", "automatic", "body", "chars", "from", "fromTitle", "id", "kind", "state", "to", "toTitle", "why", "wire"], required: ["at", "body", "chars", "id", "kind", "state", "to", "toTitle"] },
     // an applied edit's other fields are kept as written until its slice pins them
     applied: { fields: ["at", "token"], required: ["at", "token"] },
@@ -131,6 +131,8 @@ const FORMATS: Record<number, typeof PIPELINE_RUNS_FORMAT> = {
       required: ["at", "from", "fromTitle", "handoff", "kind", "state", "to", "toTitle", "wire"],
     },
     "activity.renamed": { fields: ["at", "kind", "name", "was"], required: ["at", "kind", "name", "was"] },
+    "activity.run": { fields: ["at", "budget", "did", "kind", "step", "why"], required: ["at", "did", "kind"] },
+    "activity.recovered": { fields: ["as", "at", "did", "kind", "step", "ticket", "title"], required: ["at", "did", "kind", "step", "title"] },
   },
 };
 
@@ -458,10 +460,11 @@ describe("PipelineRuns", () => {
     });
     fs.writeFileSync(file, JSON.stringify({ v: 1, pipelines: { old: stale } }));
     const k = store(t, { file });
-    expect(k.runs.list().pipelines).toEqual([expect.objectContaining({ id: "old", name: "Kept", recorded: true, run: { state: "stalled", budget: 5, used: 1, startNotStarted: false, stops: ["fails"] } })]);
+    // why it stopped still holds; the step and wire it named are let go
+    expect(k.runs.list().pipelines).toEqual([expect.objectContaining({ id: "old", name: "Kept", recorded: true, run: { state: "stalled", budget: 5, used: 1, startNotStarted: false, stops: ["fails"], stalled: { why: "it failed" } } })]);
     k.runs.rename("old", "Kept still");
     expect(k.onDisk().pipelines.old).toMatchObject({ anchor: "a", members: ["a", "b"] });
-    expect(k.onDisk().pipelines.old.run.stalled).toBeUndefined();
+    expect(k.onDisk().pipelines.old.run.stalled).toEqual({ why: "it failed" });
   });
 
   it("moves a file that isn't JSON aside, says so, and starts its history again", () => {
@@ -568,10 +571,16 @@ describe("registerPipelineIpc", () => {
     const handlers = new Map<string, (...a: unknown[]) => unknown>();
     const sent: string[] = [];
     const runs = { list: vi.fn(() => "list"), get: vi.fn((id) => `get ${id}`), rename: vi.fn((id, name) => `rename ${id} ${name}`) };
-    const ipc = registerPipelineIpc({ handle: (c, fn) => void handlers.set(c, fn), toWindow: (c) => void sent.push(c), runs: runs as never });
-    expect([...handlers.keys()].sort()).toEqual([PIPELINES_IPC.get, PIPELINES_IPC.list, PIPELINES_IPC.rename]);
+    const echo = (name: string) => (...a: unknown[]) => `${name} ${a.join(" ")}`;
+    const runner = Object.fromEntries(["sendReady", "run", "pause", "resume", "stop", "retry", "skip", "replace", "runAgain"].map((k) => [k, echo(k)]));
+    const edits = { check: echo("check"), applyDraft: echo("apply"), undoApply: echo("undoApply"), historyOf: echo("history") };
+    const ipc = registerPipelineIpc({ handle: (c, fn) => void handlers.set(c, fn), toWindow: (c) => void sent.push(c), runs: runs as never, runner: runner as never, edits: edits as never });
+    expect([...handlers.keys()].sort()).toEqual(Object.values(PIPELINES_IPC).filter((c) => c !== PIPELINES_IPC.changed).sort());
     expect(handlers.get(PIPELINES_IPC.get)!("p")).toBe("get p");
     expect(handlers.get(PIPELINES_IPC.rename)!("p", "n")).toBe("rename p n");
+    expect(handlers.get(PIPELINES_IPC.retry)!("p", "s", "rerun")).toBe("retry p s rerun");
+    expect(handlers.get(PIPELINES_IPC.apply)!("p", "ops", "seen")).toBe("apply p ops seen");
+    expect(handlers.get(PIPELINES_IPC.undoApply)!("p", "t")).toBe("undoApply p t");
     ipc.changed();
     ipc.changed();
     vi.advanceTimersByTime(PIPELINES_CHANGED_MS);

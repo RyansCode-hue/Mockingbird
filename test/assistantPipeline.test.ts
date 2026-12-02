@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveLayout, withoutGone } from "../src/shared/landscapeModel";
+import { newAreaPatch, resolveLayout, withoutGone } from "../src/shared/landscapeModel";
 import type { Plan, PlanLaidOut, PlanShownAt, PlanView } from "../src/shared/plans";
 import type { ModelCatalog, SessionInfo, StepEdit } from "../src/shared/types";
 import { PipelineEdits, type PipelineEditDeps } from "../src/main/pipelineEdit";
@@ -279,6 +279,32 @@ describe("the Assistant's pipeline tools", () => {
     expect(g.unwired).toBe("1 workspace isn't wired to another in it");
     expect(json(await go(w, "pipeline", { session: "t1" }))).toMatchObject({ pipeline: null });
     expect(await w.tool("pipeline").check!({ session: "a1", group: "atticus" })).toBe("Name a session or a group (one of them)");
+  });
+
+  it("pipeline follows a pipeline's wires into another area, naming each area it crosses, read from a session or either group", async () => {
+    const w = world();
+    // not-started steps make no area of their own: one is made for them, as a template's are laid out
+    w.store.update(newAreaPatch(w.store.get().landscape, "infra", { path: "/code/infra", base: null })!);
+    w.ghosts.push(step("x1", "Deployer", "Deploy it", { taskGroup: "infra", repoPath: "/code/infra" }));
+    w.place();
+    expect(w.store.get().landscape.ghosts.x1 ?? w.store.get().landscape.workspaces.x1).toBeDefined();
+    const r = w.service.add("p2", "x1", "handoff");
+    if ("refused" in r) throw new Error(r.refused);
+    const out = json(await go(w, "pipeline", { session: "x1" }));
+    expect(out).toMatchObject({ area: "atticus", areas: ["atticus", "infra"] });
+    expect(out.pipeline.stages.map((s: { id: string }[]) => s.map((x) => x.id))).toEqual([["a1"], ["p1"], ["p2"], ["x1"]]);
+    expect(out.pipeline.wires.map((x: { from: string; to: string }) => `${x.from}→${x.to}`)).toEqual(["a1→p1", "p1→p2", "p2→x1"]);
+    // the same one pipeline from either area's group
+    for (const group of ["atticus", "infra"]) {
+      const g = json(await go(w, "pipeline", { group }));
+      expect(g.pipelines).toHaveLength(1);
+      expect(g.pipelines[0]).toMatchObject({ areas: ["atticus", "infra"] });
+      expect(g.pipelines[0].stages.flat().map((x: { id: string }) => x.id)).toEqual(["a1", "p1", "p2", "x1"]);
+    }
+    // from a step in the first area too; once no wire crosses, it gives just its area
+    expect(json(await go(w, "pipeline", { session: "a1" })).areas).toEqual(["atticus", "infra"]);
+    w.service.remove(r.id!);
+    expect(json(await go(w, "pipeline", { session: "a1" }))).not.toHaveProperty("areas");
   });
 
   it("pipeline and list_wires give wires in the order they were made, whatever their ids: one that reads as an integer isn't put first", async () => {

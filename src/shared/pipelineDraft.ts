@@ -674,6 +674,18 @@ export interface WireEnds {
 }
 
 /**
+ * A not-started step's branch settings as its record held them before an edit moved its repo or worktree (editPlanned
+ * lets them go then): the branch it's cut from, and whether its branch leads with its ticket. Its Undo puts them back.
+ */
+export interface PlacedBack {
+  base: string | null;
+  ticketBranch: boolean;
+}
+
+/** What `s`'s record holds of where it starts that an edit of its repo or worktree lets go. */
+export const placedBackOf = (s: Pick<SessionInfo, "planned">): PlacedBack => ({ base: s.planned?.base ?? null, ticketBranch: !!s.planned?.ticketBranch });
+
+/**
  * How one applied change is put back, from what main held as it made it (never what a window sends):
  * - inserted: the handoff it took moved back (`moved`, its record before), then the step forgotten with the wires it
  *   was made with (`wires`);
@@ -683,7 +695,7 @@ export interface WireEnds {
  */
 export type AppliedUndo =
   | { kind: "inserted"; step: string; title: string; wires: string[]; moved: { wire: string; before: Wire; after: WireEnds } | null }
-  | { kind: "edited"; step: string; back: StepEdit; after: StepSpec }
+  | { kind: "edited"; step: string; back: StepEdit; after: StepSpec; /** What its record held of where it starts, when the edit moved its repo or worktree: its base and ticket branch go back with them. */ place?: PlacedBack }
   | { kind: "model"; step: string; did: "edited" | "stored"; back: ModelChange; after: { model: string | null; effort: string | null } }
   | { kind: "repointed"; wire: string; before: Wire; after: WireEnds }
   | { kind: "added"; wire: string; made: KeptWire }
@@ -767,7 +779,10 @@ function readUndo(raw: unknown): AppliedUndo | string {
       case "edited": {
         if (!isId(raw.step)) return "its edited step can't be read";
         const after = readSpec(raw.after);
-        return typeof after === "string" ? after : { kind: "edited", step: raw.step, back: readStepEdit(raw.back), after };
+        if (typeof after === "string") return after;
+        const p = raw.place;
+        if (p !== undefined && (!isObj(p) || !orNull(p.base) || typeof p.ticketBranch !== "boolean")) return "where its step started from can't be read";
+        return { kind: "edited", step: raw.step, back: readStepEdit(raw.back), after, ...(p !== undefined ? { place: { base: p.base as string | null, ticketBranch: p.ticketBranch as boolean } } : {}) };
       }
       case "model": {
         if (!isId(raw.step) || (raw.did !== "edited" && raw.did !== "stored") || !isObj(raw.after) || !orNull(raw.after.model) || !orNull(raw.after.effort)) return "its model change can't be read";
