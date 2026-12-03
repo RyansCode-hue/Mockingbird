@@ -392,6 +392,7 @@ function App() {
   const appEl = useRef<HTMLDivElement>(null);
   const bodyEl = useRef<HTMLDivElement>(null);
   const chromeEl = useRef<HTMLDivElement>(null);
+  const updBubbleEl = useRef<HTMLButtonElement>(null);
   const onLandscapeTab = tab === "sessions";
   // Off the landscape the toolbar starts where the corner capsule ends: --lead-w, kept as the capsule changes width,
   // with no render of its own. On the landscape the side bar's width places it (styles.css, --content-left)
@@ -489,6 +490,17 @@ function App() {
   const [statusPop, setStatusPop] = useState<SessionStatus | null>(null);
   const [update, setUpdate] = useState<{ latest: string; url: string; newer: boolean; source: "release" | "branch" } | null>(null);
   const [upd, setUpd] = useState<UpdateProgress>({ state: "idle", done: [], log: [] });
+  const updShown = upd.state !== "idle" || !!update?.newer;
+  const updLabel =
+    upd.state === "preparing"
+      ? `Building${update?.latest ? ` v${update.latest}` : ""}…`
+      : upd.state === "ready"
+        ? `Restart to update to v${upd.version}`
+        : upd.state === "failed"
+          ? "Update failed"
+          : upd.state === "installing"
+            ? "Restarting…"
+            : `v${update?.latest} available`;
   useEffect(() => installDragListeners(), []);
   useEffect(() => installTooltips(), []);
   // unsaved edits hold the window open; the main process asks whether to quit anyway
@@ -4049,7 +4061,8 @@ function App() {
         onKeysOpen={setKeysOpen}
         onNew={newFromBar}
         onHelp={() => setModal("help")}
-        lead={() => chromeEl.current}
+        lead={() => updBubbleEl.current ?? chromeEl.current}
+        leadKey={updShown ? "update" : ""}
       />
       {/* the window's corner, a glass capsule that never folds: the traffic lights' row with the brand and, on the
           landscape, the side bar's fold button at its end; the side bar's panel hangs under it */}
@@ -4071,6 +4084,19 @@ function App() {
           </button>
         )}
       </div>
+      {/* an update, beside the corner capsule while one is out, building, ready or failed: it opens the update panel */}
+      {updShown && (
+        <button
+          ref={updBubbleEl}
+          type="button"
+          className={`upd-bubble ${upd.state === "failed" ? "bad" : ""} ${upd.state === "ready" ? "ready" : ""} ${upd.state === "preparing" || upd.state === "installing" ? "busy" : ""}`}
+          title="Update Mockingbird from your clone — it builds while you work and restarts when you say"
+          onClick={() => setModal("update")}
+        >
+          <UpdateIcon />
+          {updLabel}
+        </button>
+      )}
 
       <div ref={bodyEl} className="body">
         <ViewErrorBoundary resetKey={tab}>
@@ -4374,24 +4400,6 @@ function App() {
             >
               <span className="un-text">{updOutcome.ok ? `✕ ${plural(updOutcome.restoreErrors!.length, "session")} couldn't come back after the update` : `✕ ${updOutcome.message}`}</span>
               <button className="icon" title="Dismiss" onClick={() => setUpdOutcome(null)}>✕</button>
-            </span>
-          )}
-          {(upd.state !== "idle" || update?.newer) && (
-            <span
-              className={`update-link ${upd.state === "failed" ? "bad" : ""} ${upd.state === "preparing" || upd.state === "installing" ? "busy" : ""}`}
-              title="Update Mockingbird from your clone — it builds while you work and restarts when you say"
-              onClick={() => setModal("update")}
-            >
-              <UpdateIcon />
-              {upd.state === "preparing"
-                ? `building${update?.latest ? ` v${update.latest}` : ""}…`
-                : upd.state === "ready"
-                  ? `restart to update to v${upd.version}`
-                  : upd.state === "failed"
-                    ? "update failed"
-                    : upd.state === "installing"
-                      ? "restarting…"
-                      : `v${update!.latest} available`}
             </span>
           )}
           {!hooksOk && (

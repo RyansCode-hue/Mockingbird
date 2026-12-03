@@ -251,12 +251,12 @@ body {
 
 /* ---- glass: only the chrome that floats over the canvas, never behind terminal text. The blur stays moderate (live
    terminals can be under it) and nothing glass re-renders every frame ---- */
-.topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-bar {
+.topbar > .tabs, .topbar > .tb-right, .side-chrome, .upd-bubble, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-bar {
   background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-bar {
+  .topbar > .tabs, .topbar > .tb-right, .side-chrome, .upd-bubble, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-bar {
     background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
@@ -748,12 +748,23 @@ button.chip.changes:hover { color: var(--text-1); background: var(--fill-selecte
 .help-key span:last-child { font: 400 10.5px var(--ui); color: var(--text-3); }
 .statusbar .help-link { cursor: pointer; }
 .statusbar .help-link:hover { color: var(--text-2); }
-.statusbar .update-link { color: var(--teal-text); cursor: pointer; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
-.statusbar .update-link.busy .ico { animation: upd-spin 1.2s linear infinite; }
+/* the update bubble (main.tsx): a glass capsule 10 px right of the corner capsule, on the toolbar capsules' line and
+   at their height, popping in when an update is out; it opens the update panel. Teal while it's news, the neutral
+   primary once it's built and only a restart away, red when it failed */
+.upd-bubble {
+  position: absolute; left: calc(var(--lead-right) + 10px); top: 14px; z-index: 42; box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px 0 13px; border-radius: 999px;
+  font: 500 12.5px var(--ui); color: var(--teal-text); white-space: nowrap; cursor: pointer; -webkit-app-region: no-drag;
+  transform-origin: left center; animation: upd-bubble-in var(--dur-spring) var(--ease-spring) both;
+}
+.upd-bubble .ico { width: 15px; height: 15px; margin: 0; flex-shrink: 0; }
+.upd-bubble:hover { color: var(--teal); }
+.upd-bubble.ready { color: var(--text-1); }
+.upd-bubble.bad { color: var(--red); }
+.upd-bubble.busy .ico { animation: upd-spin 1.2s linear infinite; }
+@keyframes upd-bubble-in { from { opacity: 0; transform: translateX(calc(-1 * var(--rise))) scale(var(--pop)); } }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
-[data-motion="reduce"] .statusbar .update-link.busy .ico { animation: none; }
-.statusbar .update-link:hover { color: var(--teal); }
-.statusbar .update-link.bad { color: var(--red); }
+[data-motion="reduce"] .upd-bubble.busy .ico { animation: none; }
 .statusbar .update-note { display: inline-flex; align-items: center; gap: 2px; color: var(--teal-text); }
 .statusbar .update-note.bad { color: var(--red); }
 .modal.upd-dlg { width: 520px; }

@@ -1476,6 +1476,14 @@ const on = (name: string) => (cb: (...a: any[]) => void) => {
 };
 /** What pipelines are worked out from (livePipelines.ts): a change to any of these may be one to them, as main tells. */
 const PIPELINE_SOURCES = new Set(["onWiresChanged", "onSessionsChanged", "onLandscapeChanged"]);
+/** The update's progress as main's would read: ?statusNotes a failed build, ?update= the state it names. */
+function updateNow() {
+  const q = params.get("update");
+  if (params.has("statusNotes") || q === "failed") return { state: "failed", step: "build", done: ["pull"], log: [], problem: "npm run build exited 2" };
+  if (q === "building") return { state: "preparing", step: "build", done: ["check", "node", "pull", "install"], log: [] };
+  if (q === "ready") return { state: "ready", done: ["check", "node", "pull", "install", "build", "verify"], log: [], version: nextVersion };
+  return { state: "idle", done: [], log: [] };
+}
 const emit = (name: string, ...args: unknown[]) => {
   listeners[name]?.forEach((cb) => cb(...args));
   if (PIPELINE_SOURCES.has(name)) listeners.onPipelinesChanged?.forEach((cb) => cb());
@@ -2459,7 +2467,7 @@ const api: Record<string, (...a: any[]) => any> = {
     return { hits, conversations: 128, files: 131, indexing: null, lastSync: now, problem: null };
   },
   updateCheck: async () => later({ latest: nextVersion, current: version, newer: true, url: "https://github.com/", source: "branch" }, 600),
-  updateStatus: async () => (params.has("statusNotes") ? { state: "failed", step: "build", done: ["pull"], log: [], problem: "npm run build exited 2" } : { state: "idle", done: [], log: [] }),
+  updateStatus: async () => updateNow(),
   updateOutcome: async () => (params.has("statusNotes") && params.get("statusNotes") !== "few" ? { ok: false, from: "1.6.0", to: "1.7.0", message: "The build failed: tsc exited 2", sessions: [], logPath: "/Users/you/.mockingbird/update.log" } : null),
   updateSource: async () => ({ configured: null, found: "/Users/you/Code/Mockingbird" }),
   // What's new → Suggest something: nothing reaches GitHub. ?suggest=gh-missing|signed-out|no-access picks a problem,
@@ -3424,6 +3432,8 @@ if (councilPlanMode !== null) {
 }
 // ?new opens New session, as ⌘N does; ?new=connected switches it to the first team room;
 // ?new=room opens it from the first shared group's + instead
+// ?update=available|building|ready|failed: an update out (main's poll), and how far the panel has got with it
+if (params.has("update")) setTimeout(() => emit("onUpdateAvailable", { latest: nextVersion, current: version, newer: true, url: "https://github.com/", source: "branch" }), 300);
 if (params.get("new") === "room") setTimeout(() => click('button[title^="New connected session"]'), 500);
 else if (params.has("new")) {
   setTimeout(() => emit("onUiCommand", "new-session"), 300);
@@ -8783,7 +8793,7 @@ if (params.has("statusAudit")) {
     const out: Record<string, unknown> = {};
     try {
       const notes = params.get("statusNotes") === "few" ? 0 : 2;
-      if (!(await until(() => !!document.querySelector(".statusbar .hooks-bad") && !!document.querySelector(".statusbar .update-link") && document.querySelectorAll(".statusbar .update-note.bad").length === notes, 8000))) throw new Error("the status bar's notes didn't all show");
+      if (!(await until(() => !!document.querySelector(".statusbar .hooks-bad") && !!document.querySelector(".upd-bubble") && document.querySelectorAll(".statusbar .update-note.bad").length === notes, 8000))) throw new Error("the status bar's notes didn't all show");
       await sleep(300);
       const measure = () => {
         const bar = document.querySelector<HTMLElement>(".statusbar")!.getBoundingClientRect();
@@ -8805,7 +8815,6 @@ if (params.has("statusAudit")) {
             const words = n.querySelector<HTMLElement>(".un-text");
             return { shown: shown(n), whole: whole(n), cut: cutOf(words), onHover: !!words && n.title.includes((words.textContent ?? "").replace(/^✕ /, "")) };
           }),
-          link: whole(document.querySelector(".statusbar .update-link")),
           hooks: whole(document.querySelector(".statusbar .hooks-bad")),
           usage: shown(document.querySelector(".statusbar .usage-wrap")),
           stop: whole(document.querySelector(".statusbar .team-follow button")),

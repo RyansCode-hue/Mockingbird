@@ -10,8 +10,8 @@ const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/M
 const local = !process.env.CI && fs.existsSync(chrome);
 
 type Note = { shown: number | null; whole: boolean | null; cut: boolean; onHover: boolean };
-/** The read error and the update's outcome when there (px shown, cut, whole on hover), the update link, the hooks warning, the usage meter (px, and each of its parts as it shows), and Following's parts. */
-type Measured = { notes: Note[]; link: boolean | null; hooks: boolean | null; usage: number | null; meter: { text: string; seen: "whole" | "cut" | "dropped" }[]; stop: boolean | null; words: string | null; cut: boolean; title: string | null; parts: string[]; width: number };
+/** The read error and the update's outcome when there (px shown, cut, whole on hover), the hooks warning, the usage meter (px, and each of its parts as it shows), and Following's parts. */
+type Measured = { notes: Note[]; hooks: boolean | null; usage: number | null; meter: { text: string; seen: "whole" | "cut" | "dropped" }[]; stop: boolean | null; words: string | null; cut: boolean; title: string | null; parts: string[]; width: number };
 
 async function audit(size: string, notes: "all" | "few"): Promise<{ before: Measured; following: Measured; waiting: Measured; stopped: boolean; error?: string }> {
   // @ts-expect-error — a plain .mjs build script, no type declarations
@@ -28,14 +28,14 @@ async function audit(size: string, notes: "all" | "few"): Promise<{ before: Meas
 
 describe.skipIf(!local)("the status bar while following a teammate", () => {
   for (const size of ["900x700", "1024x700", "1400x900"]) {
-    it(`at ${size}, always shows Stop, the update link and the hooks warning whole; the notes' words give way with their whole on hover`, async () => {
+    it(`at ${size}, always shows Stop and the hooks warning whole; the notes' words give way with their whole on hover`, async () => {
       for (const notes of ["all", "few"] as const) {
         const a = await audit(size, notes);
         expect(a.error).toBeUndefined();
         const say = (m: Measured) => `${size}, ${notes} notes: ${JSON.stringify(m)}`;
         expect(a.before.notes.length, say(a.before)).toBe(notes === "all" ? 2 : 0);
         for (const m of [a.before, a.following, a.waiting]) {
-          expect([m.link, m.hooks], say(m)).toEqual([true, true]);
+          expect(m.hooks, say(m)).toBe(true);
           // each note whole, or cut down no further than its least, its words in full on hover
           for (const n of m.notes) expect(n.whole || (n.cut && (n.shown ?? 0) >= 60 && n.onHover), say(m)).toBe(true);
           expect(m.usage ?? 0, say(m)).toBeGreaterThanOrEqual(40);

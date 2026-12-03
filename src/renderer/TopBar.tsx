@@ -143,6 +143,7 @@ export function LandscapeTopBar({
   onNew,
   onHelp,
   lead,
+  leadKey = "",
 }: {
   /** The views in the segmented control. Settings isn't one: it's the gear at the bar's end. */
   tabs: readonly TopTab[];
@@ -159,6 +160,8 @@ export function LandscapeTopBar({
   onHelp: () => void;
   /** The window's corner capsule, which may reach over the bar's left end: the views stay clear of it. */
   lead: () => HTMLElement | null;
+  /** Changes when what `lead` returns does (the update bubble beside the corner capsule coming or going). */
+  leadKey?: string;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const keysBtn = useRef<HTMLButtonElement>(null);
@@ -176,7 +179,7 @@ export function LandscapeTopBar({
     onTab(id);
   };
   const [room, setRoom] = useState("");
-  const sig = [room, tab, needsCount, ...tabs.map((t) => `${t.id}:${t.label}:${t.badgeSays ?? ""}`)].join("\n");
+  const sig = [room, tab, needsCount, leadKey, ...tabs.map((t) => `${t.id}:${t.label}:${t.badgeSays ?? ""}`)].join("\n");
   const [fold, setFold] = useState<Folded | null>(null);
   const measuring = fold?.sig !== sig;
   const folded = new Set(measuring ? [] : fold.folded);
