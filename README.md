@@ -506,7 +506,10 @@ agreed direction, **Later** is worth doing once the foundations settle.
 
 ### Now
 
-- **1.10.1: layout fixes** — released in 1.10.1. The top bar's views keep one
+- **1.10.1: layout fixes and the update bubble** — released in 1.10.1. An
+  update shows as a glass bubble beside the corner capsule (out, building,
+  ready to restart or failed) that opens the update panel, in place of the
+  status bar's link. The top bar's views keep one
   place on every tab and whether the side bar is open or folded; its dropdowns
   hang clear of it. The version sits under the name in the corner capsule,
   whole and clear of the fold button, and the folded side bar's area strip
