@@ -42,6 +42,20 @@ const u = (text: string): Change => ({ kind: "ui", text });
 /** Newest first. */
 export const CHANGELOG: Release[] = [
   {
+    version: "1.10.1",
+    date: "2026-12-03",
+    items: [
+      f("A saved tab this version doesn't have opens the landscape instead of a blank window"),
+      f("A Council model's call to the room no longer fails as \"outside its workspace\" while Mockingbird is busy"),
+      u("Landscape, Dashboard and Council keep their place in the top bar on every tab, the side bar open or folded"),
+      u("The version sits under Mockingbird in the corner, whole and clear of the side bar's button"),
+      u("A focused workspace's model, status and branch sit in its footer after the folder"),
+      p("Needs you, the shortcuts sheet and » hang clear of the top bar; Files stands clear of the folder's name"),
+      p("Council's message box lines up with the panels beside it"),
+      p("The area strip over a folded side bar drops ⇥ Areas: the corner's side bar button brings the tree back"),
+    ],
+  },
+  {
     version: "1.10.0",
     date: "2026-12-02",
     items: [

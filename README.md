@@ -506,6 +506,16 @@ agreed direction, **Later** is worth doing once the foundations settle.
 
 ### Now
 
+- **1.10.1: layout fixes** — released in 1.10.1. The top bar's views keep one
+  place on every tab and whether the side bar is open or folded; its dropdowns
+  hang clear of it. The version sits under the name in the corner capsule,
+  whole and clear of the fold button, and the folded side bar's area strip
+  drops ⇥ Areas. A focused workspace's model, status and branch move to its
+  footer after the folder. Council's message box lines up with its panels. A
+  saved tab this version doesn't know opens the landscape rather than a blank
+  window, and a Council model's call to the room is no longer refused when
+  Mockingbird is busy.
+
 - **1.10.0: pipelines that run, and a glass look** — released in 1.10.0. A
   pipeline is now something you can find and drive: a **Pipelines** list on the
   left rail (each ticket's **Stages**, formerly its ticket pipeline, sit there
