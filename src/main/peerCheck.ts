@@ -63,10 +63,26 @@ const MAX_CANDIDATES = 2000;
 export const MAX_RUNNING = 2;
 export const MAX_WAITING = 16;
 
+/**
+ * A run whose time is up is too slow, whatever the tool exited with. The deadline is kept here, not by execFile's own
+ * `timeout`: when Mockingbird runs late (busy, or descheduled) past it while the tool finishes, that timer fires before
+ * the output is read, throws the output away and answers success with nothing, which the check would read as an empty
+ * process table or line back to the root (a root that has ended, a caller outside).
+ */
 export const systemExec: Exec = (file, args, o) =>
-  new Promise((resolve, reject) =>
-    execFile(file, args, { timeout: o.timeoutMs, maxBuffer: 32 << 20, encoding: "utf8", env: { ...o.env } }, (err, stdout) => (err ? reject(Object.assign(err, { stdout })) : resolve(stdout)))
-  );
+  new Promise((resolve, reject) => {
+    let late = false;
+    const child = execFile(file, args, { maxBuffer: 32 << 20, encoding: "utf8", env: { ...o.env } }, (err, stdout) => {
+      clearTimeout(timer);
+      if (late) reject(Object.assign(new Error(`${file} took longer than ${o.timeoutMs} ms`), { killed: true, signal: "SIGTERM" }));
+      else if (err) reject(Object.assign(err, { stdout }));
+      else resolve(stdout);
+    });
+    const timer = setTimeout(() => {
+      late = true;
+      child.kill("SIGTERM");
+    }, o.timeoutMs);
+  });
 
 const failure = (tool: string, err: unknown): string => {
   const e = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string; code?: unknown };

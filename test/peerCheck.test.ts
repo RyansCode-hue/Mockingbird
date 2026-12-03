@@ -55,6 +55,11 @@ function idlePane(): ChildProcess {
   return p;
 }
 const youOf = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text).you.id;
+/** Mockingbird busy for `ms`: nothing it's waiting on is read until it's done. */
+const busy = (ms: number) => {
+  const until = Date.now() + ms;
+  while (Date.now() < until);
+};
 const OUTSIDE = "Mockingbird refused this call: the process calling isn't one of its workspace's own.";
 /** What a caller whose check couldn't run is told next. */
 const RETRY = "This is usually brief: try the call again in a moment. If it keeps failing, tell your user; Mockingbird has logged it for them.";
@@ -220,6 +225,34 @@ describe("a launch's token, by the process calling", () => {
     }
   });
 
+  it("refuses a check whose time ran out while Mockingbird was busy as one that couldn't be made, though its tools finished: never as a workspace that has ended; the next call answers", async () => {
+    const launch = mcpLaunch("back");
+    const server = underPane(launch, 1);
+    bindMcpLaunch(launch, server.p.pid);
+    let stall = true;
+    const check = systemPeerCheck({
+      // busy past the deadline once, as the caller's line back to the root is read; ps finishes long before
+      exec: (file, args, o) => {
+        const run = systemExec(file, args, o);
+        if (stall && args[1] === "pid=,ppid=,lstart=") {
+          stall = false;
+          busy(o.timeoutMs + 300);
+        }
+        return run;
+      },
+    });
+    peers = { root: check.root, check: check.check };
+    try {
+      expect(await server.call("list_sessions")).toMatchObject({ isError: true, content: [{ text: `Mockingbird refused this call: Mockingbird couldn't check which process is calling (ps took too long). ${RETRY}` }] });
+      expect(stall).toBe(false);
+      expect(youOf(await server.call("list_sessions"))).toBe("back");
+    } finally {
+      peers = undefined;
+      await server.stop();
+      retireMcpLaunch(launch);
+    }
+  });
+
   it("costs one ps and one lsof a call: measured here", async () => {
     const launch = mcpLaunch("front");
     const server = underPane(launch, 1);
@@ -316,6 +349,15 @@ describe("the system's check, with what ps and lsof answer stood in for", () => 
     } finally {
       delete process.env.MB_PEER_CHECK_SENTINEL;
     }
+  });
+  it("calls a tool too slow once its time is up: one still running is stopped, and one that finished while Mockingbird was busy past it isn't an empty answer", async () => {
+    const pid = String(process.pid);
+    const stopped = systemExec("/bin/sleep", ["30"], { timeoutMs: 100, env: TOOL_ENV });
+    await expect(stopped).rejects.toMatchObject({ killed: true, signal: "SIGTERM" });
+    const late = systemExec("/bin/ps", ["-o", "pid=", "-p", pid], { timeoutMs: 100, env: TOOL_ENV });
+    busy(600);
+    await expect(late).rejects.toMatchObject({ killed: true });
+    expect((await systemExec("/bin/ps", ["-o", "pid=", "-p", pid], { timeoutMs: PEER_CHECK_MS, env: TOOL_ENV })).trim()).toBe(pid);
   });
   it("reads start times in UTC, so the Mac moving to another zone doesn't make a launch look ended", async () => {
     // a ps that writes each start in the zone its environment names, or else in the Mac's

@@ -359,6 +359,9 @@ describe("quitting", () => {
   });
 });
 
+/** A refusal because the caller check couldn't be made (Mockingbird ran past its time, say): the caller is told to try again. */
+const CHECK_FAILED = "Mockingbird refused this call: Mockingbird couldn't check which process is calling";
+
 /**
  * A stand-in for Claude and Codex in a Council turn: it finds the MCP server in its arguments as the CLI would, starts
  * the real script with what they say, reads the prompt from stdin for which tool to call and how long to take, calls it,
@@ -402,8 +405,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
     seen.tools = (await reply(1)).result.tools.map((t) => t.name);
     await wait(ask.delay || 0);
-    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: ask.tool, arguments: ask.args || {} } }) + "\n");
-    seen.answer = (await reply(2)).result;
+    const call = async (id) => {
+      p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: ask.tool, arguments: ask.args || {} } }) + "\n");
+      return (await reply(id)).result;
+    };
+    // refused because the caller check couldn't be made, it tries again in a moment, as the refusal asks and an agent does
+    seen.answer = await call(2);
+    for (let id = 3; id < 6 && seen.answer.isError && seen.answer.content[0].text.includes(${JSON.stringify(CHECK_FAILED)}); id++) {
+      await wait(250);
+      seen.answer = await call(id);
+    }
     p.kill();
   }
   fs.writeFileSync(ask.record, JSON.stringify(seen));
@@ -472,10 +483,12 @@ describe("a Council turn's launch", () => {
     const stolen = path.join(dir, "stolen");
     const running = turn({ text: JSON.stringify({ record: record("stolen"), tool: "ask_code_reader", args: { question: "own" }, delay: 1500, stealTo: stolen }) });
     for (let i = 0; i < 200 && !fs.existsSync(stolen); i++) await new Promise((r) => setTimeout(r, 20));
-    const r = await askRaw(sock, JSON.stringify({ op: "ask_code_reader", token: fs.readFileSync(stolen, "utf8"), args: { question: "from outside" } }));
+    const fromOutside = () => askRaw(sock, JSON.stringify({ op: "ask_code_reader", token: fs.readFileSync(stolen, "utf8"), args: { question: "from outside" } }));
+    let r = await fromOutside();
+    for (let i = 0; i < 3 && String(r.error).startsWith(CHECK_FAILED); i++) r = await fromOutside();
     expect(r.error).toMatch(/^Mockingbird refused this call: the process calling isn't one of its workspace's own/);
     await running;
-    expect(seen("stolen").answer.isError).toBe(false);
+    expect(seen("stolen").answer).toMatchObject({ isError: false });
     expect(roomHandler.mock.calls.map((c) => c[3])).toEqual([{ question: "own" }]);
   });
 
