@@ -125,7 +125,7 @@ describe.skipIf(!local)("the landscape's areas", () => {
     expect(a.areaMove).toEqual({ moved: true, withIt: true, onGrid: true, apart: true, translate: "" });
 
     // ⌘\ puts the tree away: the switcher goes to an area, which lands below it; ⌘\ brings the tree back
-    expect(a.switcher).toMatchObject({ tree: false, on: "5101", centred: true, clearOfIt: true, back: true });
+    expect(a.switcher).toMatchObject({ tree: false, onlyAreas: true, on: "5101", centred: true, clearOfIt: true, back: true });
     expect(a.switcher.areas).toEqual(expect.arrayContaining(["5101", "5110", "Spike", "Pathways"]));
     // the assistant has its own area now: no workspace is loose, so neither is the switcher's last stop
     expect(a.switcher.areas).not.toContain("ungrouped");

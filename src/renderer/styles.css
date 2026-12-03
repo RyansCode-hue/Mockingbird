@@ -249,12 +249,12 @@ body {
 
 /* ---- glass: only the chrome that floats over the canvas, never behind terminal text. The blur stays moderate (live
    terminals can be under it) and nothing glass re-renders every frame ---- */
-.topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-tree, .ls-sw-bar {
+.topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-bar {
   background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-tree, .ls-sw-bar {
+  .topbar > .tabs, .topbar > .tb-right, .side-chrome, .sidebar, .statusbar, .ls-hud, .ls-minimap, .ls-sw-bar {
     background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
@@ -334,9 +334,10 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
 /* + New: the neutral primary, never amber */
 .topbar .tb-new { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; font: 600 13px var(--ui); white-space: nowrap; flex-shrink: 0; }
 .topbar .tb-new-l { white-space: pre; }
-/* the brand: the name and the version (What's new) */
-.brand { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.brand .name { font: 600 12.5px var(--ui); color: var(--text-1); white-space: nowrap; }
+/* the brand: the name over the version (What's new), each on one line, so a longer version or "Updated to …" fits
+   the capsule beside the traffic lights without reaching its fold button */
+.brand { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-width: 0; }
+.brand .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font: 600 12.5px/16px var(--ui); color: var(--text-1); white-space: nowrap; }
 
 /* ---- sidebar ---- */
 /* The window's corner capsule (main.tsx): the traffic lights (main/index.ts puts them 27 px in and centred 34 px down,
@@ -344,7 +345,7 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
    bar shown; it never folds or moves. It drags the window; nothing clickable sits under the lights */
 .side-chrome {
   position: absolute; left: 10px; top: 10px; z-index: 42; box-sizing: border-box; display: flex; align-items: center;
-  height: 48px; padding: 0 16px 0 0; border-radius: 24px;
+  gap: 8px; height: 48px; padding: 0 16px 0 0; border-radius: 24px;
 }
 .app.on-landscape .side-chrome { width: var(--side-w); padding-right: 9px; }
 .side-top { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; -webkit-app-region: drag; }
@@ -2882,13 +2883,15 @@ button.gb-btn:hover .ico { color: var(--text-1); }
 .house-modal h3 > .ico { width: 15px; height: 15px; margin: 0 4px 0 0; vertical-align: -2.5px; color: var(--teal-text); }
 
 /* ---- What's new: the version label and its popover (WhatsNew.tsx) ---- */
-.ver-wrap { position: relative; display: inline-flex; }
+.ver-wrap { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
+/* its text lines up under the name: the left margin takes back its padding and border */
 .brand .ver {
-  font: 400 11px var(--ui); color: var(--text-3); padding: 2px 4px; border-radius: 6px; border: 1px solid transparent;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: -5px;
+  font: 400 11px/14px var(--ui); color: var(--text-3); padding: 0 4px; border-radius: 6px; border: 1px solid transparent;
 }
 .brand .ver:hover, .brand .ver[aria-expanded="true"] { color: var(--text-1); background: var(--fill-subtle); }
 /* after an update, until its notes are dismissed */
-.brand .ver.updated { font: 500 10px var(--ui); color: var(--teal-text); border-color: var(--line-btn); }
+.brand .ver.updated { font: 500 10px/14px var(--ui); color: var(--teal-text); border-color: var(--line-btn); }
 .ver-wrap .who-back, .wn-pop { -webkit-app-region: no-drag; }
 .wn-pop {
   position: absolute; top: calc(100% + 8px); left: 0; z-index: 47;
@@ -3293,9 +3296,7 @@ button.chip.ctx-chip:hover { color: var(--text-1); }
 .ls-clock { position: absolute; width: 1px; height: 1px; left: 0; top: 0; opacity: 0; pointer-events: none; }
 /* the area switcher (M, C): with the area tree hidden, the areas over the landscape's corner */
 .ls-switcher { position: absolute; left: 16px; top: 14px; z-index: 6; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); }
-.ls-sw-tree, .ls-sw-bar { border-radius: 999px; }
-.ls-sw-tree { flex-shrink: 0; height: 36px; padding: 0 14px; font: 500 12.5px var(--ui); color: var(--text-2); cursor: pointer; }
-.ls-sw-tree:hover { color: var(--text-1); }
+.ls-sw-bar { border-radius: 999px; }
 .ls-sw-bar { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 3px; overflow: hidden; }
 .ls-sw {
   display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 220px; height: 28px; padding: 0 12px; border: none; border-radius: 999px;

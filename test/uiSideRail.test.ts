@@ -16,7 +16,7 @@ type Box = { x: number; y: number; w: number; h: number };
 type State = {
   capsule: Box;
   toggle: Box & { label: string; title: string; expanded: string; reached: boolean };
-  brand: { opacity: string; visibility: string; version: boolean };
+  brand: { opacity: string; visibility: string; version: boolean; fit: { oneLine: boolean; whole: boolean; clear: boolean | null } | null };
   panel: Box;
   collapsed: boolean;
   icons: Box[];
@@ -67,7 +67,7 @@ const ICONS = ["sessions", "pipelines", "explorer", "scm", "search", "run", "roo
 /** The corner capsule, in every state: where it was, its brand and version showing, its button reachable. */
 function expectCapsule(s: State, shown: boolean) {
   expect(s.capsule).toEqual({ x: 10, y: 10, w: SHOWN_W, h: 48 });
-  expect(s.brand).toEqual({ opacity: "1", visibility: "visible", version: true });
+  expect(s.brand).toEqual({ opacity: "1", visibility: "visible", version: true, fit: { oneLine: true, whole: true, clear: true } });
   expect(s.toggle).toEqual({
     // 9 px inside its 1 px edge
     x: 10 + SHOWN_W - 1 - 9 - 28,

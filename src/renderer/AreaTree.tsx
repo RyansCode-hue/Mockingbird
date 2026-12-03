@@ -317,27 +317,22 @@ export function AreaTree({
 
 /**
  * The area switcher (designs M and C): the areas as a row of buttons over the landscape's top-left while the area
- * tree isn't on screen, each with its waiting count; the one the view is in is lit. `onShowTree` (⇥ Areas) brings
- * the tree back.
+ * tree isn't on screen, each with its waiting count; the one the view is in is lit. The corner capsule's fold button
+ * (or ⌘\) brings the tree back.
  */
 export function AreaSwitcher({
   areas,
   current,
   onArea,
-  onShowTree,
 }: {
   /** The areas in the landscape's order, then LOOSE_GROUP (accent null) while any workspace is in none. */
   areas: { key: string; name: string; title: string; accent: number | null; waiting: number }[];
   current: string | null;
   onArea: (key: string) => void;
-  onShowTree: () => void;
 }) {
   if (!areas.length) return null;
   return (
     <div className="ls-switcher" role="toolbar" aria-label="Areas">
-      <button type="button" className="ls-sw-tree" title="Show the area tree (⌘\\)" onClick={onShowTree}>
-        ⇥ Areas
-      </button>
       <span className="ls-sw-bar">
         {areas.map((a) => (
           <button key={a.key} type="button" data-area={a.key} className={`ls-sw ${a.accent === null ? "loose" : `a${a.accent}`} ${current === a.key ? "on" : ""}`} title={`Go to ${a.title}`} onClick={() => onArea(a.key)}>

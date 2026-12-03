@@ -46,8 +46,11 @@ describe.skipIf(!local)("What's new, from the keyboard", () => {
   it("after an update reads \"Updated to\" and opens by itself; dismissing it goes back to the version and records it as seen", async () => {
     const a = await audit("whatsNew=updated");
     expect(a.startLabel).toBe(`Updated to ${pkg.version}`);
+    // either label sits under the name on one line, shown whole and clear of the side bar's fold button
+    expect(a.startFit).toEqual({ oneLine: true, whole: true, clear: true });
     expect(a.startOpen).toBe(true);
     expect(a.afterDismissLabel).toBe(`v${pkg.version}`);
+    expect(a.afterDismissFit).toEqual({ oneLine: true, whole: true, clear: true });
     expect(a.lastSeen).toBe(JSON.stringify(pkg.version));
   }, 120_000);
 });

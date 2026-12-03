@@ -4212,7 +4212,7 @@ if (params.has("sideRailAudit")) {
         expanded: toggle.getAttribute("aria-expanded"),
         reached: document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2)?.closest(".side-toggle") === toggle,
       },
-      brand: { opacity: brand.opacity, visibility: brand.visibility, version: !!q(".side-chrome .brand .ver") },
+      brand: { opacity: brand.opacity, visibility: brand.visibility, version: !!q(".side-chrome .brand .ver"), fit: brandFit() },
       panel: { ...box(panel)!, w: Math.round(panel.getBoundingClientRect().width - clipRight) },
       collapsed: panel.classList.contains("collapsed"),
       icons: [...panel.querySelectorAll(".activitybar .ab-btn")].map(box),
@@ -5700,6 +5700,8 @@ if (["landscapeAudit", "landscapeMouseAudit", "landscapeZoomAudit", "landscapePe
       out.switcher = {
         tree: !!document.querySelector(".sidebar:not(.collapsed) .area-tree"),
         areas: sw,
+        // the areas only: the corner capsule's fold button brings the tree back
+        onlyAreas: [...document.querySelectorAll(".ls-switcher button")].every((b) => b.classList.contains("ls-sw")),
         on: document.querySelector(".ls-switcher .ls-sw.on")?.getAttribute("data-area") ?? null,
         centred: Math.abs(mid(a5101b).x - mid(v2).x) < 2,
         clearOfIt: a5101b.top >= box(".ls-switcher")!.bottom - 1 || a5101b.left >= box(".ls-switcher")!.right,
@@ -8928,6 +8930,23 @@ if (params.has("copyAudit")) {
     document.body.appendChild(tag);
   });
 }
+/**
+ * The corner capsule's brand as it reads: the name and the version label each on one line and shown whole, and
+ * both clear of the fold button by at least 6 px (null without the button, off the landscape).
+ */
+function brandFit(): { oneLine: boolean; whole: boolean; clear: boolean | null } | null {
+  const name = document.querySelector<HTMLElement>(".side-chrome .brand .name");
+  const ver = document.querySelector<HTMLElement>(".side-chrome .brand .ver");
+  if (!name || !ver) return null;
+  const toggle = document.querySelector(".side-chrome .side-toggle")?.getBoundingClientRect();
+  const n = name.getBoundingClientRect();
+  const v = ver.getBoundingClientRect();
+  return {
+    oneLine: n.height <= 20 && v.height <= 18,
+    whole: name.scrollWidth <= name.clientWidth && ver.scrollWidth <= ver.clientWidth,
+    clear: toggle ? Math.max(n.right, v.right) <= toggle.left - 6 : null,
+  };
+}
 if (params.has("wnAudit")) {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const label = () => document.querySelector(".brand .ver") as HTMLButtonElement | null;
@@ -8939,12 +8958,14 @@ if (params.has("wnAudit")) {
     await sleep(400);
     const out: Record<string, unknown> = {};
     out.startLabel = label()?.textContent ?? null;
+    out.startFit = brandFit();
     out.startOpen = !!pop();
     if (pop()) {
       esc();
       await sleep(250);
     }
     out.afterDismissLabel = label()?.textContent ?? null;
+    out.afterDismissFit = brandFit();
     out.lastSeen = localStorage.getItem("mb.whatsNew.lastSeen");
     const b = label()!;
     b.focus();

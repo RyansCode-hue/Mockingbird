@@ -93,7 +93,7 @@ describe("the stylesheet", () => {
     const blurring = [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)]
       .filter((m) => /(?:^|[;\s])backdrop-filter:\s*(?!none\b)[^\s;]/.test(m[2]))
       .flatMap((m) => selectors(m[1]));
-    const chrome = [".topbar > .tabs", ".topbar > .tb-right", ".side-chrome", ".sidebar", ".statusbar", ".ls-hud", ".ls-minimap", ".ls-sw-tree", ".ls-sw-bar"];
+    const chrome = [".topbar > .tabs", ".topbar > .tb-right", ".side-chrome", ".sidebar", ".statusbar", ".ls-hud", ".ls-minimap", ".ls-sw-bar"];
     // menus, popovers, tooltips, ⌘K, toasts and notices, the dialogs' frames and the landscape's selection bar: they float
     // over everything
     const overlays = [".mb-menu", ".who-pop", ".usage-pop", ".wn-pop", ".t2s-pop", ".ctx-pop", ".mb-tip", ".drag-label", ".palette", ".ls-note", ".ls-hint", ".ls-banner", ".house-toast", ".copy-toast", ".scroll-toast", ".ls-tour-card", ".ls-selbar", ".modal", ".bdetail"];

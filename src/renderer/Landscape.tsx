@@ -3541,7 +3541,6 @@ export function Landscape({
               const a = stops.find((x) => x.key === key);
               if (a && vpNow.current.w) flyTo(areaCamera(a, vpNow.current, topNow.current));
             }}
-            onShowTree={onShowTree}
           />
         )}
         {selectionBar()}
