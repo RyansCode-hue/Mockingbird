@@ -44,8 +44,9 @@ export interface WorkspaceChrome {
  * its live terminal, and a footer with the pane rail's cells. A stack shows its front member, with a tab for each. In
  * `focus` it's a rounded pane filling the view (FOCUS_* in shared/landscape.ts) whose header leads back: its
  * browser-style tabs on the title's line (a lone workspace is one tab, drawn as the title), a × on each and + after
- * them, a meta line under them (agent · model · status · branch), and at the right its chips, the context meter, its
- * ticket, overlaps, Finish step and ⋯; the pipeline strip (`strip`) sits under that header. As a `placeholder` it keeps
+ * them, its agent under them, and at the right its chips, the context meter, its ticket, overlaps, Finish step and ⋯;
+ * the pipeline strip (`strip`) sits under that header, and its footer carries the model, status and branch after the
+ * folder. As a `placeholder` it keeps
  * the workspace's place while it's in focus. Zoomed out it's C's compact card. Whenever nothing attaches its terminal,
  * the terminal is kept at the workspace's size (holdSize), so attaching it again resizes nothing.
  *
@@ -297,12 +298,28 @@ export function WorkspaceNode({
       />
     </span>
   );
-  const rail = drawn && s.status !== "dead" ? (
-    <PaneRail className="rail ls-foot" session={s} git={git} gitErr={gitErr} pr={pr} readPr={readPr} {...chrome.rail} onOpenChanges={pick("tool:changes")} onOpenFiles={pick("tool:files")} afterGit={<DiffCell s={s} area={tile.area} on={drawn} />} />
-  ) : (
-    <div className="rail ls-foot" />
-  );
   const modelEffort = [s.model, s.effort].filter(Boolean).join(" · ");
+  const meta = focus ? (
+    <div className="cell ls-fmeta">
+      {modelChip && <span className="ls-fh-model">{modelChip}</span>}
+      {modelEffort && (
+        <span className="v" title="model · effort for this session">
+          {modelEffort}
+        </span>
+      )}
+      <span className="v">{STATUS_LABEL[s.status].toLowerCase()}</span>
+      {s.branch && (
+        <span className="v ls-fh-branch" title={s.branch}>
+          {s.branch}
+        </span>
+      )}
+    </div>
+  ) : null;
+  const rail = drawn && s.status !== "dead" ? (
+    <PaneRail className="rail ls-foot" session={s} git={git} gitErr={gitErr} pr={pr} readPr={readPr} {...chrome.rail} onOpenChanges={pick("tool:changes")} onOpenFiles={pick("tool:files")} afterGit={<DiffCell s={s} area={tile.area} on={drawn} />} afterFolder={meta} />
+  ) : (
+    <div className="rail ls-foot">{meta}</div>
+  );
   return (
     <div
       className={["ls-node", mode, tile.stack ? "stack" : "", selected ? "selected" : "", picked ? "picked" : "", handleShown ? "show-handle" : "", tile.hidden && mode !== "focus" ? "hidden" : "", waiting ? "st-waiting" : "", s.status === "dead" ? "st-dead" : "", isRemote(s) ? "remote" : ""].filter(Boolean).join(" ")}
@@ -332,14 +349,6 @@ export function WorkspaceNode({
               </div>
               <div className="ls-fh-meta">
                 <span>{kindLabel(s)}</span>
-                {modelChip && <span className="ls-fh-model">{modelChip}</span>}
-                {modelEffort && <span title="model · effort for this session">{modelEffort}</span>}
-                <span>{STATUS_LABEL[s.status].toLowerCase()}</span>
-                {s.branch && (
-                  <span className="ls-fh-branch" title={s.branch}>
-                    {s.branch}
-                  </span>
-                )}
               </div>
             </div>
             <span className="ls-spacer" />

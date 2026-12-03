@@ -565,10 +565,12 @@ export interface PaneRailProps {
   className?: string;
   /** Cells after git's (a landscape workspace's diff against its base). */
   afterGit?: React.ReactNode;
+  /** Cells after the folder's (a focused workspace's model, status and branch). */
+  afterFolder?: React.ReactNode;
 }
 
 /** A pane's rail (design 1b): elapsed, its permission mode (unless the default), git, its PR, messages, repo, folder (opens Files), queued messages and tokens. */
-export function PaneRail({ session, git, gitErr, pr, readPr, messages, onShowMessages, meter, onOpenChanges, onOpenFiles, className = "rail", afterGit }: PaneRailProps) {
+export function PaneRail({ session, git, gitErr, pr, readPr, messages, onShowMessages, meter, onOpenChanges, onOpenFiles, className = "rail", afterGit, afterFolder }: PaneRailProps) {
   const remote = session.room?.remote ? session.room : null;
   // the counts in their own spans, which a focused workspace's footer sets in mono among its words
   const gitStr = git ? (
@@ -673,6 +675,7 @@ export function PaneRail({ session, git, gitErr, pr, readPr, messages, onShowMes
           </span>
         </div>
       )}
+      {afterFolder}
       {session.queuedCount ? (
         <div className="cell">
           <span className="k">Queued</span>

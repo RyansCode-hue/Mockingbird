@@ -3669,6 +3669,11 @@ button.ls-dot-btn:focus-visible { outline-offset: -1px; }
 .ls-foot.rail .cell.folder { flex-shrink: 1; }
 .ls-foot.rail .cell.meter { margin-left: auto; border: none; }
 .ls-foot.rail .cell .mini { padding: 0 5px; font-size: 10px; }
+/* the folder giving way: its name ends in an ellipsis, its label and Files button stay whole, Files clear of the name */
+.ls-foot.rail .cell.folder .k { flex-shrink: 0; }
+.ls-foot.rail .cell.folder .v { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ls-foot.rail .cell.folder .v .fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ls-foot.rail .cell.folder .v .mini { flex-shrink: 0; }
 /* a dead workspace zoomed out: its card keeps Resume and Close & clean up whole at every zoom of the cards band,
    wrapping onto a second line when the card is narrow (the body above gives way to make room); only a label wider than
    the card itself ends in an ellipsis, its whole name on hover */
@@ -4275,11 +4280,15 @@ button.as-send { flex-shrink: 0; padding: 3px 12px; font-size: 11px; }
 .ls-fh-meta { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font: 400 11.5px var(--ui); color: var(--text-3); }
 .ls-fh-meta > * { flex-shrink: 0; }
 .ls-fh-meta > * + *::before { content: "·"; padding: 0 6px; color: var(--text-4); }
-.ls-fh-branch { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the footer's model, status and branch (after the folder), dotted as one line; the branch gives way first */
+.ls-foot.rail .cell.ls-fmeta { display: inline-flex; align-items: baseline; gap: 0; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+.ls-foot.rail .cell.ls-fmeta > * { flex-shrink: 0; }
+.ls-foot.rail .cell.ls-fmeta > * + *::before { content: "·"; padding: 0 6px; color: var(--text-4); }
+.ls-foot.rail .cell.ls-fmeta > .ls-fh-branch { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* a pipeline step's model chooser (PipelineEdit.tsx), as quiet as the words around it */
 .ls-fh-model { display: inline-flex; align-items: center; }
-.ls-fhead .ls-fh-meta .ls-model { height: 18px; padding: 0 5px; border-radius: 5px; background: none; font: 400 11.5px var(--ui); color: var(--text-2); }
-.ls-fhead .ls-fh-meta .ls-model:hover { background: var(--fill-subtle); }
+.ls-foot .ls-fmeta .ls-model { height: 18px; padding: 0 5px; border-radius: 5px; background: none; font: 400 11.5px var(--ui); color: var(--text-2); }
+.ls-foot .ls-fmeta .ls-model:hover { background: var(--fill-subtle); }
 .ls-fhead .ls-chips { flex: 0 100 auto; }
 .ls-fhead .ls-back { width: 28px; height: 28px; margin-left: -4px; border-radius: 8px; }
 .ls-fhead .ls-tabs { gap: 4px; }
