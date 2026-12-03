@@ -248,10 +248,10 @@ export const WORKSPACE_CHROME: Size = { w: 16, h: WORKSPACE_HEAD + WORKSPACE_FOO
 
 /**
  * A workspace in focus is a rounded pane in the landscape's view, FOCUS_GUTTER clear of its right edge: a header
- * (title and a meta line) FOCUS_HEAD tall, a footer FOCUS_FOOT, and its terminal FOCUS_PAD in from either side.
+ * (its tabs and chips) FOCUS_HEAD tall, a footer FOCUS_FOOT, and its terminal FOCUS_PAD in from either side.
  */
 export const FOCUS_GUTTER = 10;
-export const FOCUS_HEAD = 52;
+export const FOCUS_HEAD = 40;
 export const FOCUS_FOOT = 32;
 export const FOCUS_PAD = 14;
 
