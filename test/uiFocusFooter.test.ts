@@ -18,7 +18,7 @@ const READ = `(() => {
   const f = foot.getBoundingClientRect();
   const cells = [...foot.children];
   return JSON.stringify({
-    header: document.querySelector(".ls-node.focus .ls-fh-meta")?.textContent ?? null,
+    header: document.querySelector(".ls-node.focus .ls-fhead")?.textContent ?? "",
     meta: [...meta.children].map((c) => c.textContent),
     afterFolder: cells.indexOf(meta) === cells.indexOf(folder) + 1,
     filesGap: Math.round(files.left - fn.right),
@@ -35,11 +35,11 @@ async function focused(size: string): Promise<{ header: string; meta: string[]; 
 }
 
 describe.skipIf(!local)("a focused workspace's footer", () => {
-  it("carries the model, status and branch after the folder, the header keeping the agent; Files whole and clear of the folder's name, wide or crowded", async () => {
+  it("carries the agent, model, status and branch after the folder, none of them left in the header; Files whole and clear of the folder's name, wide or crowded", async () => {
     for (const size of ["1800x900", "1400x900"]) {
       const a = await focused(size);
-      expect(a.header, size).toBe("Claude");
-      expect(a.meta, size).toEqual(["opus", "working", "5101-orgDropdowns"]);
+      expect(a.header, size).not.toMatch(/Claude|opus|working/);
+      expect(a.meta, size).toEqual(["Claude", "opus", "working", "5101-orgDropdowns"]);
       expect(a.afterFolder, size).toBe(true);
       expect(a.filesGap, size).toBeGreaterThanOrEqual(6);
       expect(a.filesWhole, size).toBe(true);

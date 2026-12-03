@@ -42,6 +42,13 @@ const u = (text: string): Change => ({ kind: "ui", text });
 /** Newest first. */
 export const CHANGELOG: Release[] = [
   {
+    version: "1.10.2",
+    date: "2026-12-03",
+    items: [
+      p("A focused workspace's agent joins its model, status and branch in the footer, leaving the header to its title"),
+    ],
+  },
+  {
     version: "1.10.1",
     date: "2026-12-03",
     items: [

@@ -301,6 +301,7 @@ export function WorkspaceNode({
   const modelEffort = [s.model, s.effort].filter(Boolean).join(" · ");
   const meta = focus ? (
     <div className="cell ls-fmeta">
+      <span className="v">{kindLabel(s)}</span>
       {modelChip && <span className="ls-fh-model">{modelChip}</span>}
       {modelEffort && (
         <span className="v" title="model · effort for this session">
@@ -346,9 +347,6 @@ export function WorkspaceNode({
               <div className="ls-fh-line">
                 {tabStrip}
                 {plus}
-              </div>
-              <div className="ls-fh-meta">
-                <span>{kindLabel(s)}</span>
               </div>
             </div>
             <span className="ls-spacer" />

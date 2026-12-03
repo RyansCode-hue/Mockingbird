@@ -4282,16 +4282,13 @@ button.as-send { flex-shrink: 0; padding: 3px 12px; font-size: 11px; }
 .ls-focus { position: absolute; inset: 0; z-index: 20; background: var(--canvas); outline: none; }
 /* what the landscape says (a move along the strip it can't make) shows over focus too */
 .ls-viewport:has(.ls-focus) .ls-note { z-index: 21; }
-/* its header: its tabs on the title's line (a lone workspace's one tab drawn as the title) over a quiet meta line, and
-   at the right its chips, the context meter, its ticket and overlaps, Finish step and ⋯ */
+/* its header: its tabs on the title's line (a lone workspace's one tab drawn as the title), and at the right its
+   chips, the context meter, its ticket and overlaps, Finish step and ⋯ */
 .ls-fhead, .ls-node.focus.selected:not(.st-waiting) .ls-fhead { gap: 10px; padding: 0 12px 0 14px; background: transparent; border-bottom: 1px solid var(--line-soft); }
 .ls-node.focus.st-waiting .ls-fhead { background: var(--fill-waiting); }
 .ls-fh-id { display: flex; flex-direction: column; justify-content: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
 .ls-fh-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.ls-fh-meta { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font: 400 11.5px var(--ui); color: var(--text-3); }
-.ls-fh-meta > * { flex-shrink: 0; }
-.ls-fh-meta > * + *::before { content: "·"; padding: 0 6px; color: var(--text-4); }
-/* the footer's model, status and branch (after the folder), dotted as one line; the branch gives way first */
+/* the footer's agent, model, status and branch (after the folder), dotted as one line; the branch gives way first */
 .ls-foot.rail .cell.ls-fmeta { display: inline-flex; align-items: baseline; gap: 0; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
 .ls-foot.rail .cell.ls-fmeta > * { flex-shrink: 0; }
 .ls-foot.rail .cell.ls-fmeta > * + *::before { content: "·"; padding: 0 6px; color: var(--text-4); }

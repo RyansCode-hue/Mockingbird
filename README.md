@@ -506,6 +506,9 @@ agreed direction, **Later** is worth doing once the foundations settle.
 
 ### Now
 
+- **1.10.2: the agent moves to the footer** — released in 1.10.2. A focused
+  workspace's agent (Claude or Codex) joins its model, status and branch in the
+  footer after the folder, so the header carries only its title.
 - **1.10.1: layout fixes and the update bubble** — released in 1.10.1. An
   update shows as a glass bubble beside the corner capsule (out, building,
   ready to restart or failed) that opens the update panel, in place of the
