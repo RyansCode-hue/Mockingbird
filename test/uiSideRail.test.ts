@@ -43,6 +43,7 @@ type Audit = {
   shownByIcon: State;
   foldedAgain: State;
   shownByKey: State;
+  viewsCentreBy: Record<string, number>;
   mode: string;
   error?: string;
 };
@@ -81,8 +82,12 @@ function expectCapsule(s: State, shown: boolean) {
   });
 }
 
-/** The views' control centred on the toolbar, which spans the content, clear of the corner and right capsules. */
+/**
+ * The views' control centred on the toolbar, clear of the corner and right capsules. The toolbar starts where the
+ * content does with the panel folded, shown or not, so the control stays put.
+ */
 function expectCentred(s: State) {
+  expect(s.bar.x).toBe(10 + RAIL_W + 10);
   expect(Math.abs(s.viewsCentre - s.barCentre)).toBeLessThanOrEqual(1);
   expect(s.viewsFromCapsule).toBeGreaterThanOrEqual(10);
   expect(s.viewsToRight).toBeGreaterThanOrEqual(10);
@@ -102,7 +107,6 @@ function expectShown(s: State) {
   expect(s.icons[s.icons.length - 1].x + s.icons[s.icons.length - 1].w).toBeLessThanOrEqual(s.panel.x + s.panel.w - 10);
   // the content top-aligned with the panel, starting past it, as the toolbar and the status pill do
   expect(s.main).toEqual({ x: 10 + SHOWN_W + 10, y: s.panel.y });
-  expect(s.bar.x).toBe(s.main.x);
   expect(s.status).toBe(s.main.x + 8);
   expect(s.saved).toBe("false");
 }
@@ -119,7 +123,6 @@ function expectFolded(s: State) {
   expect(s.icons[0].y).toBe(s.panel.y + 12);
   for (let i = 1; i < s.icons.length; i++) expect(s.icons[i].y - s.icons[i - 1].y).toBe(40);
   expect(s.main).toEqual({ x: 10 + RAIL_W + 10, y: s.panel.y });
-  expect(s.bar.x).toBe(s.main.x);
   expect(s.status).toBe(s.main.x + 8);
   expect(s.saved).toBe("true");
 }
@@ -140,6 +143,10 @@ describe.skipIf(!local)("the side bar's rail", () => {
     expectFolded(a.foldedAgain);
     // by ⌘\
     expectShown(a.shownByKey);
+    // the views' control where it was, the side bar shown or folded, and in every other view
+    const centre = a.before.viewsCentre;
+    for (const s of [a.folded, a.shown, a.foldedByKey, a.shownByIcon, a.foldedAgain, a.shownByKey]) expect(s.viewsCentre).toBe(centre);
+    expect(a.viewsCentreBy).toEqual({ dashboard: centre, collaborate: centre, settings: centre, sessions: centre });
   }, 120_000);
 
   it("glides its icons a little apart while the panel narrows and the content slides beside it, the capsule still", async () => {

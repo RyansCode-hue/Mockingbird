@@ -277,10 +277,10 @@ export function useContextMenu(label?: string) {
   return {
     open: state !== null,
     openAt,
-    /** Opens below an element, lined up with its left edge (a More button). */
-    openBelow: (el: HTMLElement, items: MenuEntry[]) => {
+    /** Opens `gap` px below an element, lined up with its left edge (a More button). */
+    openBelow: (el: HTMLElement, items: MenuEntry[], gap = 2) => {
       const r = el.getBoundingClientRect();
-      openAt({ x: r.left, y: r.bottom + 2 }, items);
+      openAt({ x: r.left, y: r.bottom + gap }, items);
     },
     bind: (items: MenuEntry[] | (() => MenuEntry[])) => ({
       onContextMenu: (e: React.MouseEvent) => {

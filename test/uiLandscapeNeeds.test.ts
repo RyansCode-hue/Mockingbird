@@ -26,6 +26,7 @@ interface TrayAudit {
   nOnButton: { moved: boolean; keyboard: string; open: boolean };
   tray: Tray;
   trayKeyboard: string;
+  trayGap: number | null;
   steps: Step[];
   litAfterSteps: string[];
   inTray: { ws: string | null; open: boolean; lit: string[]; keyboard: string; under: boolean; clear: boolean };
@@ -321,6 +322,8 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     expect(a.button).toMatchObject({ on: true, count: "3" });
     expect(a.button.title).toMatch(/^3 need you: /);
     expect(a.tray.open).toBe(true);
+    // 6 px clear of the right capsule it drops from
+    expect(a.trayGap).toBe(6);
     expect(a.tray.head).toBe("Needs youN next · ⇧N back");
     expect(a.tray.items.map((i) => [i.kind, i.meta, i.text])).toEqual([
       ["permission", "Permission · #5101", "API: last org per user wants to use Bash"],
@@ -745,7 +748,7 @@ describe.skipIf(!local)("Needs you (S7)", { timeout: 150_000 }, () => {
     { query: "prRequest", size: "1500x792", item: "ticket:5102", action: "open", on: "Done" },
     { query: "prRequest", size: "1440x464", item: "pr:5101:dev", action: "dismissRequest", on: "Dismiss the request" },
     { query: "prRequest=notes", size: "1440x564", item: "ticket:5102", action: "open", on: "Post to ADO" },
-    { query: "prRequest=notes", size: "1500x885", item: "ticket:5102", action: "open", on: "Done" },
+    { query: "prRequest=notes", size: "1500x897", item: "ticket:5102", action: "open", on: "Done" },
   ] as const;
 
   it(

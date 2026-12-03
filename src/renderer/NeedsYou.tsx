@@ -6,6 +6,7 @@ import { LOOSE_GROUP } from "../shared/landscape";
 import { agoShort, plural } from "../shared/format";
 import { DIALOG_OPENED, type DialogOpened } from "./Modal";
 import { AnchoredPopover } from "./Popover";
+import { TOOLBAR_DROP } from "./TopBar";
 import { BellIcon } from "./Icons";
 import { ANSWER_GUARD_MS, cameraWait, keyClick, useHeldOff, useSettledRows } from "./answerGuard";
 import { usePersisted } from "./prefs";
@@ -273,7 +274,7 @@ export function NeedsYou({
         {n > 0 && <span className="ny-n">{n}</span>}
       </button>
       {open && btn.current && (
-        <AnchoredPopover anchor={btn.current} className="ny-tray" label="Needs you" onClose={close} align="end" below onKeyDown={onKey}>
+        <AnchoredPopover anchor={btn.current} className="ny-tray" label="Needs you" onClose={close} align="end" below gap={TOOLBAR_DROP} onKeyDown={onKey}>
           <div className="ny-head">
             <span className="ny-title">Needs you</span>
             <span className="ny-keys">N next · ⇧N back</span>

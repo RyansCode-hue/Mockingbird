@@ -230,12 +230,14 @@ body {
    corner capsule and the toolbar share (the capsule 48 px tall, 10 px down; the toolbar's capsules 40 px, 14 px down;
    all centred on the traffic lights), and the content and the side bar's panel start 8 px under the capsule;
    --side-w is the side bar's width shown, --rail-w its panel folded (main.tsx's SIDE_RAIL_W); --content-left where the
-   content (and the toolbar over it) starts: past the panel on the landscape, past the corner capsule elsewhere
-   (--lead-w, main.tsx measures it); --lead-right where the corner capsule ends. Clips rather than scrolls: the
+   content starts: past the panel on the landscape, past the corner capsule elsewhere (--lead-w, main.tsx measures it);
+   --bar-left where the toolbar starts, in every view and side bar state the landscape's content with the panel folded,
+   so the views' control never moves; --lead-right where the corner capsule ends. Clips rather than scrolls: the
    landscape paints past its view under the side bar and the toolbar, and a terminal taking the keyboard must never
    scroll the window */
 .app {
   --bar-h: 66px; --rail-w: 56px; --content-left: calc(var(--lead-w, 92px) + 10px); --lead-right: var(--lead-w, 92px);
+  --bar-left: calc(var(--rail-w) + 20px);
   position: relative; display: flex; flex-direction: column; height: 100%; overflow: clip; background: var(--canvas);
 }
 .app.on-landscape { --lead-right: calc(var(--side-w) + 10px); }
@@ -305,17 +307,18 @@ button.primary:disabled .kbd { color: var(--text-4); opacity: 1; }
 .tab.on { background: var(--fill-selected); color: var(--text-1); }
 .tab-badge { display: inline-block; margin-left: 6px; min-width: 15px; padding: 0 4px; border-radius: 8px; background: var(--amber); color: var(--on-amber); font: 600 9.5px/15px var(--mono); text-align: center; }
 
-/* ---- top bar: the toolbar's strip over the content, from --content-left to the window's right edge (TopBar.tsx).
-   The views' segmented control is centred on it whatever the right capsule's width, and TopBar's folding keeps the two
-   apart (the capsule's words go first, then what folds behind »). The strip drags the window; its controls don't ---- */
+/* ---- top bar: the toolbar's strip, from --bar-left to the window's right edge (TopBar.tsx), the same in every view.
+   The views' segmented control is centred on it whatever the right capsule's width, and TopBar's folding keeps it
+   clear of both capsules (the corner capsule reaching over the strip, the right capsule's words going first, then what
+   folds behind »). The strip drags the window; its controls don't ---- */
 .topbar {
   position: relative; z-index: 41; flex-shrink: 0; box-sizing: border-box; height: var(--bar-h);
-  margin: 0 10px 0 var(--content-left);
+  margin: 0 10px 0 var(--bar-left);
   -webkit-app-region: drag;
 }
 .topbar button, .topbar input { -webkit-app-region: no-drag; }
-/* the strip's bare left end, clear of the corner capsule where that reaches over it (the side bar folded) */
-.topbar > .spacer { position: absolute; left: max(0px, var(--lead-right) + 10px - var(--content-left)); top: 14px; width: 24px; height: 40px; }
+/* the strip's bare left end, clear of the corner capsule where that reaches over it */
+.topbar > .spacer { position: absolute; left: max(0px, var(--lead-right) + 10px - var(--bar-left)); top: 14px; width: 24px; height: 40px; }
 .topbar > .tabs {
   position: absolute; left: 50%; top: 14px; transform: translateX(calc(-50% + var(--tabs-shift, 0px))); width: max-content;
   align-items: center; padding: 4px; border-radius: 999px; white-space: nowrap;
@@ -5199,7 +5202,8 @@ button.pv-name:hover { background: var(--fill-subtle); }
 .collab-stance { padding: 1px 8px; border-radius: 999px; font: 500 10.5px var(--ui); }
 .collab-text { font-size: 13px; }
 .collab-approve { padding: 2px 10px; border-radius: 8px; font-size: 11.5px; }
-.collab-bar { margin: 0 18px 12px; padding: 12px; border: 0; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
+/* the composer's foot level with the councils list's and the inspector's on either side */
+.collab-bar { margin: 0 18px; padding: 12px; border: 0; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--card-line), var(--card-shadow); }
 .collab-bar textarea { padding: 9px 12px; border-color: var(--line-strong); border-radius: 10px; background: var(--field); font-size: 13px; }
 .collab-controls { margin-top: 10px; }
 .collab-rounds { font-size: 12px; }

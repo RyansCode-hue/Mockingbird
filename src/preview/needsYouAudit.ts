@@ -254,6 +254,10 @@ async function trayPart(env: NeedsAuditEnv, out: Record<string, unknown>): Promi
   await openTray();
   out.tray = tray();
   out.trayKeyboard = keyboard();
+  // the tray hangs clear of the toolbar's right capsule, not touching it
+  const trayTop = document.querySelector(".ny-tray")?.getBoundingClientRect().top;
+  const capsuleFoot = document.querySelector(".topbar > .tb-right")?.getBoundingClientRect().bottom;
+  out.trayGap = trayTop === undefined || capsuleFoot === undefined ? null : Math.round(trayTop - capsuleFoot);
   await closeTray();
 
   // N and ⇧N on the landscape: the view goes to each item in turn, the keyboard staying with the landscape
@@ -528,7 +532,7 @@ async function placePart(env: NeedsAuditEnv, out: Record<string, unknown>): Prom
     const list = document.querySelector<HTMLElement>(".ny-tray .ny-list");
     return {
       items: document.querySelectorAll(".ny-tray .ny-item").length,
-      underButton: !!t && !!b && Math.abs(t.y - (b.y + b.h + 4)) <= 1,
+      underButton: !!t && !!b && Math.abs(t.y - (b.y + b.h + 10)) <= 1,
       coversButton: overlaps(t, b),
       inWindow: !!t && t.y >= 0 && t.y + t.h <= window.innerHeight - 7.5,
       scrolls: !!list && list.scrollHeight > list.clientHeight + 1,

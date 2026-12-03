@@ -25,7 +25,7 @@ export interface AnchorBox {
  * be a function, read whenever it's placed, for an element that's swapped for another while it's open, or a point on
  * screen (the same object while it's open), where it opens as a menu does at the pointer; `placeKey` changing places
  * it again. A point can carry the `box` it hangs from: flipped, it goes above that box rather than over it, and a press
- * inside it isn't one outside. `refit` places it again whenever its size changes (a note or a question coming into
+ * inside it isn't one outside. `gap` is how far under the element it hangs, px. `refit` places it again whenever its size changes (a note or a question coming into
  * it), flipping as it must, so it never grows off the window's foot. Moved once it has opened, it takes no pointer's
  * click until it has stayed put ANSWER_SETTLE_MS, its controls looking off meanwhile (`mb-settling`): what's under the
  * pointer now isn't what was aimed at.
@@ -38,6 +38,7 @@ export function AnchoredPopover({
   children,
   align = "start",
   below = false,
+  gap = 4,
   onKeyDown,
   placeKey,
   refit = false,
@@ -49,6 +50,7 @@ export function AnchoredPopover({
   children: ReactNode;
   align?: "start" | "end";
   below?: boolean;
+  gap?: number;
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   placeKey?: string;
   refit?: boolean;
@@ -83,15 +85,15 @@ export function AnchoredPopover({
       const x = align === "end" ? r.right - el.offsetWidth : r.left;
       const view = { width: window.innerWidth, height: window.innerHeight };
       const height = below ? 0 : el.scrollHeight;
-      let at = placeMenu({ x, y: r.bottom + 4 }, { width: el.offsetWidth, height }, view);
+      let at = placeMenu({ x, y: r.bottom + gap }, { width: el.offsetWidth, height }, view);
       // flipped up from a point that hangs from a box: above the box, not over it, however short the window (it scrolls)
       const hung = typeof to === "function" || to instanceof HTMLElement ? undefined : to.box;
-      if (hung && !below && at.top < r.bottom + 4) {
+      if (hung && !below && at.top < r.bottom + gap) {
         const room = Math.max(0, hung.top - 12);
         const tall = Math.min(height, at.maxHeight, room);
         at = { ...at, top: Math.max(8, hung.top - 4 - tall), maxHeight: Math.min(at.maxHeight, room) };
       }
-      const next = below ? { left: at.left, top: r.bottom + 4, maxHeight: Math.max(0, view.height - r.bottom - 4 - 8) } : at;
+      const next = below ? { left: at.left, top: r.bottom + gap, maxHeight: Math.max(0, view.height - r.bottom - gap - 8) } : at;
       const p = posNow.current;
       if (p && p.left === next.left && p.top === next.top && p.maxHeight === next.maxHeight) return;
       if (p && (p.left !== next.left || p.top !== next.top)) {
@@ -106,7 +108,7 @@ export function AnchoredPopover({
     const ro = new ResizeObserver(place);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [fixed, align, below, placeKey, refit]);
+  }, [fixed, align, below, gap, placeKey, refit]);
   useEffect(() => {
     box.current?.focus({ preventScroll: true });
     const hung = fixed && !(fixed instanceof HTMLElement) ? fixed.box : undefined;

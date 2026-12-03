@@ -4264,6 +4264,18 @@ if (params.has("sideRailAudit")) {
       key();
       await finish();
       out.shownByKey = state();
+      // the views' control off the landscape: where it stands on the landscape, whichever view is open
+      const viewsCentre = () => {
+        const v = box(q(".topbar > .tabs"))!;
+        return v.x + v.w / 2;
+      };
+      const centres: Record<string, number> = {};
+      for (const t of ["dashboard", "collaborate", "settings", "sessions"]) {
+        q(`.topbar [data-tab="${t}"]`)!.click();
+        await sleep(300);
+        centres[t] = viewsCentre();
+      }
+      out.viewsCentreBy = centres;
     } catch (err) {
       out.error = String((err as Error)?.stack ?? err);
     }
