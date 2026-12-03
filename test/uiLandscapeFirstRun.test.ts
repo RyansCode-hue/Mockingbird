@@ -875,7 +875,7 @@ describe.skipIf(!local)("the top bar", () => {
   }, 120_000);
 
   it("keeps » and the sheet under it where they are as Needs you's count changes", async () => {
-    const b = await run("b", "case=foldsheet", "700x800");
+    const b = await run("b", "case=foldsheet", "660x800");
     expect(b.countChanged.needs[0]).not.toEqual(b.countChanged.needs[1]);
     expect(b.countChanged).toMatchObject({ sameMore: true, sheetStayed: true, sheetUnderMore: true, keyboard: "sheet" });
     expect(b.afterEsc).toMatch(/^topbar:» \d more/);

@@ -26,8 +26,11 @@ const RANK_TAB = 2;
 const RANK_SETTINGS = 1;
 /** The least space between the views' control and what's beside it, px. */
 const CAPSULE_GAP = 10;
-/** How far under a toolbar button its dropdown hangs, px: past its capsule's 4 px padding, then 6 px clear of the capsule. */
-export const TOOLBAR_DROP = 10;
+/** How far under a toolbar button its dropdown hangs, px: to the edge of the capsule it sits in, then 6 px clear of it. */
+export function toolbarDrop(button: HTMLElement | null): number {
+  const capsule = button?.closest(".topbar > .tabs, .topbar > .tb-right");
+  return (capsule && button ? Math.round(capsule.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom) : 0) + 6;
+}
 /** The right capsule's words, dropped (in this order) before anything folds: their buttons keep their icon and count. */
 const SHORT_NEEDS = "needs";
 const SHORT_NEW = "new";
@@ -65,7 +68,7 @@ function ShortcutsSheet({ anchor, placeKey, onClose, onHelp }: { anchor: () => H
       onClose={onClose}
       align="end"
       below
-      gap={TOOLBAR_DROP}
+      gap={toolbarDrop(anchor())}
       onKeyDown={(e) => {
         if (e.key !== "?") return;
         e.preventDefault();
@@ -266,7 +269,7 @@ export function LandscapeTopBar({
             className="tab tb-more"
             aria-haspopup="menu"
             title={busy.length ? busy.map((t) => `${t.label}: ${t.badgeSays}`).join(" · ") : "What doesn't fit in the bar"}
-            onClick={(e) => ctx.openBelow(e.currentTarget, menu(), TOOLBAR_DROP)}
+            onClick={(e) => ctx.openBelow(e.currentTarget, menu(), toolbarDrop(e.currentTarget))}
           >
             » {moreCount} more
             {busy.length > 0 && <span className="dot sm waiting" style={{ marginLeft: 6 }} />}

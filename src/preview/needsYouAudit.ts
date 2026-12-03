@@ -529,10 +529,12 @@ async function placePart(env: NeedsAuditEnv, out: Record<string, unknown>): Prom
   const place = () => {
     const t = box(document.querySelector(".ny-tray"));
     const b = box(document.querySelector(".ny-btn"));
+    const capsule = box(document.querySelector(".topbar > .tb-right"));
     const list = document.querySelector<HTMLElement>(".ny-tray .ny-list");
     return {
       items: document.querySelectorAll(".ny-tray .ny-item").length,
-      underButton: !!t && !!b && Math.abs(t.y - (b.y + b.h + 10)) <= 1,
+      // hung from its button, 6 px clear of the capsule the button sits in
+      underButton: !!t && !!b && !!capsule && Math.abs(t.y - (capsule.y + capsule.h + 6)) <= 1,
       coversButton: overlaps(t, b),
       inWindow: !!t && t.y >= 0 && t.y + t.h <= window.innerHeight - 7.5,
       scrolls: !!list && list.scrollHeight > list.clientHeight + 1,

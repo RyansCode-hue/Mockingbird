@@ -4486,16 +4486,16 @@ button.ls-step:hover { background: var(--fill-selected); }
 .topbar .tab { white-space: nowrap; }
 /* the shortcuts sheet (design G): under its button; the head and foot stay, the rows between them scroll */
 .mb-menu.ls-keys { width: 370px; max-width: calc(100vw - 16px); padding: 0; border-radius: 12px; overflow: hidden; outline: none; background: var(--bg-chrome); border-color: var(--line-strong2); }
-.ls-keys-head { display: flex; align-items: center; flex-shrink: 0; padding: 10px 10px 6px 16px; }
+.ls-keys-head { display: flex; align-items: center; flex-shrink: 0; padding: 8px 10px 6px 16px; }
 .ls-keys-title { flex: 1; font: 500 13px var(--ui); color: var(--text-1); }
 .mb-menu .ls-keys-x { padding: 0 6px; font: 400 15px/20px var(--ui); color: var(--text-4); }
-.ls-keys-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding: 2px 16px 10px; }
+.ls-keys-list { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; padding: 2px 16px 8px; }
 /* 4 px between rows keeps all 29 on one screen at 1024 × 768, unscrolled */
 .ls-keys-sec { display: flex; flex-direction: column; gap: 4px; }
 .ls-keys-sec h4 { margin: 0; font: 400 11px var(--ui); color: var(--text-4); text-transform: uppercase; letter-spacing: .06em; }
 .ls-keys-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font: 400 12.5px var(--ui); color: var(--text-2); }
 .ls-keys-row kbd { flex-shrink: 0; font: 400 11px var(--mono); color: var(--text-1); }
-.ls-keys-foot { flex-shrink: 0; padding: 8px 16px 10px; border-top: 1px solid var(--line-med); font: 400 11.5px/1.45 var(--ui); color: var(--text-4); }
+.ls-keys-foot { flex-shrink: 0; padding: 8px 16px; border-top: 1px solid var(--line-med); font: 400 11.5px/1.45 var(--ui); color: var(--text-4); }
 /* the guide (⌘/), beside the sheet's close */
 .mb-menu .ls-keys-guide { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; font: 500 12px var(--ui); color: var(--text-2); }
 .mb-menu .ls-keys-guide kbd { font: 400 11px var(--mono); color: var(--text-3); }
