@@ -60,6 +60,8 @@ const busy = (ms: number) => {
   const until = Date.now() + ms;
   while (Date.now() < until);
 };
+/** Which of a check's tool runs this is: the root's start, the process table, the sockets, or the caller's line. */
+const toolRun = (file: string, args: string[]) => (file.endsWith("lsof") ? "lsof" : args.includes("-A") ? "table" : args[1] === "lstart=" ? "start" : "confirm");
 const OUTSIDE = "Mockingbird refused this call: the process calling isn't one of its workspace's own.";
 /** What a caller whose check couldn't run is told next. */
 const RETRY = "This is usually brief: try the call again in a moment. If it keeps failing, tell your user; Mockingbird has logged it for them.";
@@ -253,11 +255,24 @@ describe("a launch's token, by the process calling", () => {
     }
   });
 
-  it("costs one ps and one lsof a call: measured here", async () => {
+  it("runs one ps of the process table, one lsof and one ps of the caller's line a call, at most MAX_RUNNING at once", async () => {
     const launch = mcpLaunch("front");
     const server = underPane(launch, 1);
     bindMcpLaunch(launch, server.p.pid);
-    const check = systemPeerCheck();
+    // the system's own ps and lsof, each run noted
+    const runs: string[] = [];
+    let running = 0;
+    let mostAtOnce = 0;
+    const exec: Exec = async (file, args, o) => {
+      runs.push(toolRun(file, args));
+      mostAtOnce = Math.max(mostAtOnce, ++running);
+      try {
+        return await systemExec(file, args, o);
+      } finally {
+        running--;
+      }
+    };
+    const check = systemPeerCheck({ exec });
     const times: number[] = [];
     let ms = 0;
     peers = {
@@ -269,26 +284,35 @@ describe("a launch's token, by the process calling", () => {
         return v;
       },
     };
+    const tally = () => {
+      const n: Record<string, number> = {};
+      for (const k of runs.splice(0)) n[k] = (n[k] ?? 0) + 1;
+      return n;
+    };
     let allAtOnce = 0;
     try {
       for (let i = 0; i < 10; i++) {
         expect(youOf(await server.call("list_sessions"))).toBe("front");
         times.push(ms);
       }
-      // and ten at once, as an agent's parallel tool calls come: each its own ps and lsof, all running together
+      expect(tally()).toEqual({ table: 10, lsof: 10, confirm: 10 });
+      // and ten at once, as an agent's parallel tool calls come: each its own runs, never more than MAX_RUNNING checks'
+      // worth going together
       const t = performance.now();
       const answers = await Promise.all(Array.from({ length: 10 }, () => server.call("list_sessions")));
       allAtOnce = performance.now() - t;
       expect(answers.map(youOf)).toEqual(Array(10).fill("front"));
+      expect(tally()).toEqual({ table: 10, lsof: 10, confirm: 10 });
+      expect(mostAtOnce).toBeLessThanOrEqual(MAX_RUNNING);
     } finally {
       peers = undefined;
       await server.stop();
       retireMcpLaunch(launch);
     }
+    // what they cost here, for the log: every call above was answered, so each check beat PEER_CHECK_MS as the check
+    // itself keeps time; wall-clock time alone isn't asserted, as a loaded machine stretches it past what the check sees
     times.sort((a, b) => a - b);
     console.info(`[W20] caller check over 10 calls: median ${times[5].toFixed(0)} ms, slowest ${times[9].toFixed(0)} ms; 10 at once all answered in ${allAtOnce.toFixed(0)} ms`);
-    expect(times[9]).toBeLessThan(PEER_CHECK_MS);
-    expect(allAtOnce).toBeLessThan(PEER_CHECK_MS);
   });
 });
 
@@ -327,7 +351,7 @@ describe("the system's check, with what ps and lsof answer stood in for", () => 
     const c = checkerWith(answers, seen);
     return c.check(13, c.root(ROOT));
   };
-  const kindOf = (s: Seen[number]) => (s.file.endsWith("lsof") ? "lsof" : s.args.includes("-A") ? "table" : s.args[1] === "lstart=" ? "start" : "confirm");
+  const kindOf = (s: Seen[number]) => toolRun(s.file, s.args);
   const reads = (seen: Seen, what: "start" | "table" | "lsof" | "confirm") => seen.filter((s) => kindOf(s) === what);
 
   it("finds the caller in the root's tree, by the address its socket names, then sees its line back to the root unchanged, with fixed tool paths and nothing else in their environment", async () => {
