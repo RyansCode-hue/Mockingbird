@@ -9,6 +9,21 @@ const until = async (cond: () => boolean, ms = 3000) => {
   while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
   return cond();
 };
+/**
+ * Resolves once a watch of `root` reports changes, then goes quiet: a new watch can take a second or more to deliver
+ * its first event on a busy machine, so a probe file is written until `seen` grows, and its last events are let in.
+ */
+const live = async (root: string, seen: unknown[]) => {
+  for (let i = 0; !seen.length; i++) {
+    if (i === 30) throw new Error(`the watch of ${root} never reported a change`);
+    fs.writeFileSync(path.join(root, ".probe"), String(i));
+    await until(() => seen.length > 0, 500);
+  }
+  for (let n = -1; n !== seen.length; ) {
+    n = seen.length;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+};
 
 describe("which changes matter", () => {
   it("ignores dependency installs and git's object store, not edits, staging or commits", () => {
@@ -35,7 +50,8 @@ describe("FolderWatcher", () => {
     const seen: string[] = [];
     const w = new FolderWatcher((r) => seen.push(r), (_r, err) => { throw err; }, 80);
     expect(w.set([root]).watching).toEqual([root]);
-    await new Promise((r) => setTimeout(r, 150)); // let the watch settle in before writing
+    await live(root, seen);
+    seen.length = 0;
     for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(root, `f${i}.txt`), "x");
     expect(await until(() => seen.length > 0)).toBe(true);
     await new Promise((r) => setTimeout(r, 300));

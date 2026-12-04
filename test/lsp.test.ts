@@ -296,6 +296,31 @@ describe("real language servers", () => {
     }
     throw new Error(`No matching problems for ${file}: ${JSON.stringify(diags.get(file))}; servers said: ${JSON.stringify(statuses.slice(-10))}`);
   };
+  /**
+   * Resolves once `root`'s `server` is told of changes on disk: it has asked to watch the folder and the watch is
+   * delivering. A server registers its watchers while it loads the project, which can finish after it first answers
+   * for a file, and a new watch can take a second or more to deliver its first event on a busy machine; a change made
+   * on disk before then can go unseen.
+   */
+  const watching = async (server: string, root: string) => {
+    const s = (m as any).servers.get(`${server}:${root}`);
+    const probe = path.join(root, ".watch-probe");
+    const notify = s.conn.notify.bind(s.conn);
+    let told = false;
+    s.conn.notify = (method: string, params: any) => {
+      if (method === "workspace/didChangeWatchedFiles" && params.changes.some((c: { uri: string }) => c.uri.endsWith("/.watch-probe"))) told = true;
+      return notify(method, params);
+    };
+    try {
+      for (let i = 0; !told; i++) {
+        if (i === 60) throw new Error(`${server} was never told of a change on disk in ${root}; servers said: ${JSON.stringify(statuses.slice(-10))}`);
+        fs.writeFileSync(probe, String(i));
+        for (let t = 0; t < 10 && !told; t++) await new Promise((r) => setTimeout(r, 50));
+      }
+    } finally {
+      s.conn.notify = notify;
+    }
+  };
 
   it("TypeScript: problems, hover, completions, definition, rename and formatting", { timeout: 180_000 }, async () => {
     await m.install("typescript", () => {});
@@ -357,6 +382,7 @@ describe("real language servers", () => {
     const main = path.join(root, "main.ts");
     expect(await m.open(root, main, fs.readFileSync(main, "utf8"))).toMatchObject({ state: "ready" });
     await problems(main, (x) => x.every((p) => p.severity !== "error"));
+    await watching("typescript", root);
     // util.ts changes on disk (an agent's edit; it isn't open in the editor): main.ts's call is now wrong
     fs.writeFileSync(path.join(root, "util.ts"), "export function greet(n: number): number {\n  return n;\n}\n");
     await problems(main, (x) => x.some((p) => p.severity === "error"));

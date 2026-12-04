@@ -69,6 +69,8 @@ export function startServer(launch: McpLaunch, env: Record<string, string> = {})
     }
     throw new Error(`the MCP server didn't answer ${method}: ${err || out}`);
   };
+  /** A notification: no id, and no answer to wait for. */
+  const notify = (method: string, params?: unknown) => void p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
   const call = async (name: string, args: Record<string, unknown> = {}) => (await request("tools/call", { name, arguments: args })).result as { isError: boolean; content: { text: string }[] };
   const stop = () =>
     new Promise<void>((resolve) => {
@@ -76,5 +78,5 @@ export function startServer(launch: McpLaunch, env: Record<string, string> = {})
       p.once("exit", () => resolve());
       p.kill();
     });
-  return { p, request, call, stop, stderr: () => err };
+  return { p, request, notify, call, stop, stderr: () => err };
 }

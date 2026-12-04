@@ -160,22 +160,20 @@ describe("room requests", () => {
 
 describe("MCP server script", () => {
   it("speaks JSON-RPC over stdio and relays tool calls", async () => {
-    const launch = testLaunch("front");
-    const p = spawn(process.execPath, launch.args, { env: { ...process.env, ...launch.env } });
-    let out = "";
-    p.stdout.on("data", (d) => (out += d));
-    const w = (m: object) => p.stdin.write(JSON.stringify(m) + "\n");
-    w({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
-    w({ jsonrpc: "2.0", method: "notifications/initialized" });
-    w({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-    w({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_sessions", arguments: {} } });
-    w({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "send_message", arguments: { to: "front", message: "x" } } });
-    w({ jsonrpc: "2.0", id: 5, method: "nope" });
-    w({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "claim_house_ticket", arguments: { n: 141 } } });
-    w({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "read_room_artifact", arguments: { id: "x" } } });
-    await new Promise((r) => setTimeout(r, 1500));
-    p.kill();
-    const byId = Object.fromEntries(out.trim().split("\n").map((l) => JSON.parse(l)).map((m) => [m.id, m]));
+    const server = startServer(testLaunch("front"));
+    // sent together, as a client pipelines them, each answer awaited by its id
+    const initialized = server.request("initialize", { protocolVersion: "2025-06-18" });
+    server.notify("notifications/initialized");
+    const answers = await Promise.all([
+      initialized,
+      server.request("tools/list"),
+      server.request("tools/call", { name: "list_sessions", arguments: {} }),
+      server.request("tools/call", { name: "send_message", arguments: { to: "front", message: "x" } }),
+      server.request("nope"),
+      server.request("tools/call", { name: "claim_house_ticket", arguments: { n: 141 } }),
+      server.request("tools/call", { name: "read_room_artifact", arguments: { id: "x" } }),
+    ]).finally(server.stop);
+    const byId = Object.fromEntries(answers.map((m) => [m.id, m]));
     expect(byId[1].result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "mockingbird" } });
     // a pane is told to reach other sessions with send_message, since Claude Code's SendMessage to them is dropped unseen
     expect(byId[1].result.instructions).toBe(PANE_MCP_INSTRUCTIONS);
@@ -221,30 +219,18 @@ describe("MCP server script", () => {
     expect(byId[7].result).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/team rooms aren't running/) }] });
   });
   it("offers a room model only the ask_code_reader tool", async () => {
-    const launch = testLaunch("collab-r1.fable");
-    const p = spawn(process.execPath, launch.args, { env: { ...process.env, ...launch.env } });
-    let out = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18" } }) + "\n");
-    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
-    await new Promise((r) => setTimeout(r, 800));
-    p.kill();
-    const byId = Object.fromEntries(out.trim().split("\n").map((l) => JSON.parse(l)).map((m) => [m.id, m]));
-    expect(byId[1].result.tools.map((t: any) => t.name)).toEqual(["ask_code_reader"]);
+    const server = startServer(testLaunch("collab-r1.fable"));
+    const [init, list] = await Promise.all([server.request("initialize", { protocolVersion: "2025-06-18" }), server.request("tools/list")]).finally(server.stop);
+    expect(list.result.tools.map((t: any) => t.name)).toEqual(["ask_code_reader"]);
     // nor is it told about sessions it can't message
-    expect(byId[0].result.serverInfo).toEqual({ name: "mockingbird", version: "1.0.0" });
-    expect(byId[0].result).not.toHaveProperty("instructions");
+    expect(init.result.serverInfo).toEqual({ name: "mockingbird", version: "1.0.0" });
+    expect(init.result).not.toHaveProperty("instructions");
   });
   it("offers a room model the tools its launch names", async () => {
     const list = async (tools: string) => {
-      const launch = testLaunch("collab-r1.opus", tools.split(","));
-      const p = spawn(process.execPath, launch.args, { env: { ...process.env, ...launch.env } });
-      let out = "";
-      p.stdout.on("data", (d) => (out += d));
-      p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
-      await new Promise((r) => setTimeout(r, 800));
-      p.kill();
-      return JSON.parse(out.trim()).result.tools.map((t: any) => t.name);
+      const server = startServer(testLaunch("collab-r1.opus", tools.split(",")));
+      const list = await server.request("tools/list").finally(server.stop);
+      return list.result.tools.map((t: any) => t.name);
     };
     expect(await list("approve_permission")).toEqual(["approve_permission"]);
     expect(await list("ask_code_reader,approve_permission")).toEqual(["ask_code_reader", "approve_permission"]);
@@ -258,40 +244,25 @@ describe("MCP server script", () => {
         const server = net.createServer({ allowHalfOpen: true }, (c) => c.on("data", () => {}).on("end", () => c.end(JSON.stringify({ result: `app run ${n}` }))));
         server.listen(appSock, () => resolve(server));
       });
-    const launch = testLaunch("front");
-    const p = spawn(process.execPath, launch.args, { env: { ...process.env, ...launch.env, MOCKINGBIRD_SOCK: appSock } });
-    let out = "";
-    p.stdout.on("data", (d) => (out += d));
-    let exited = false;
-    p.on("exit", () => (exited = true));
-    const call = async (id: number) => {
-      p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "list_sessions", arguments: {} } }) + "\n");
-      for (let i = 0; i < 100 && !out.includes(`"id":${id},`); i++) await new Promise((r) => setTimeout(r, 20));
-      const line = out.trim().split("\n").map((l) => JSON.parse(l)).find((m) => m.id === id);
-      return line?.result.content[0].text as string | undefined;
-    };
+    const server = startServer(testLaunch("front"), { MOCKINGBIRD_SOCK: appSock });
+    const call = async () => (await server.call("list_sessions")).content[0].text;
     try {
       const first = await startApp(1);
-      expect(await call(1)).toBe("app run 1");
+      expect(await call()).toBe("app run 1");
       await new Promise((r) => first.close(r)); // the app quits
-      expect(await call(2)).toMatch(/Mockingbird is not reachable/);
+      expect(await call()).toMatch(/Mockingbird is not reachable/);
       const second = await startApp(2); // and comes back
-      expect(await call(3)).toBe("app run 2");
+      expect(await call()).toBe("app run 2");
       await new Promise((r) => second.close(r));
-      expect(exited).toBe(false);
+      expect(server.p.exitCode).toBe(null);
     } finally {
-      p.kill();
+      await server.stop();
     }
   });
   it("explains itself when the app isn't running", async () => {
-    const launch = testLaunch("front");
-    const p = spawn(process.execPath, launch.args, { env: { ...process.env, ...launch.env, MOCKINGBIRD_SOCK: "/tmp/mb-no-such.sock" } });
-    let out = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_sessions" } }) + "\n");
-    await new Promise((r) => setTimeout(r, 800));
-    p.kill();
-    expect(JSON.parse(out.trim()).result.content[0].text).toMatch(/Mockingbird is not reachable/);
+    const server = startServer(testLaunch("front"), { MOCKINGBIRD_SOCK: "/tmp/mb-no-such.sock" });
+    const answer = await server.request("tools/call", { name: "list_sessions" }).finally(server.stop);
+    expect(answer.result.content[0].text).toMatch(/Mockingbird is not reachable/);
   });
 });
 
